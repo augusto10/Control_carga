@@ -46,23 +46,68 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(404).json({ success: false, message: 'Não há pedidos aguardando separação.' });
     }
 
-    const job = await automationPrisma.job.create({
-      data: {
-        type: JOB_TYPE,
-        payload: {
-          pedidoId: proximo.pedidoId,
-          admCodigoSeparador: usuario.codigoAdm,
-          admSenhaSeparador: usuario.senhaAdm,
-        },
+    const conflito = await prisma.pedidos.findFirst({
+      where: {
+        status: 'EM_SEPARACAO',
+        OR: [{ pedidoId: proximo.pedidoId }, { usuarioId: usuario.id }],
       },
-      select: { id: true, type: true, status: true },
+      select: { pedidoId: true, usuarioId: true },
     });
+    if (conflito) {
+      return res.status(409).json({
+        success: false,
+        message:
+          conflito.usuarioId === usuario.id
+            ? `Você já tem uma separação em andamento (pedido ${conflito.pedidoId}).`
+            : 'Pedido já está em separação.',
+      });
+    }
 
-    return res.status(201).json({
-      success: true,
-      job: { id: job.id, type: job.type, status: job.status },
-      pedido: proximo,
-    });
+    const associacao = await prisma.pedidos
+      .create({
+        data: { pedidoId: proximo.pedidoId, usuarioId: usuario.id },
+        select: { id: true },
+      })
+      .catch(async (error) => {
+        if (error?.code === 'P2002') return null;
+        throw error;
+      });
+    if (!associacao) {
+      return res.status(409).json({
+        success: false,
+        message: 'Conflito: pedido ou separador já possui separação em andamento.',
+      });
+    }
+
+    try {
+      const job = await automationPrisma.job.create({
+        data: {
+          type: JOB_TYPE,
+          payload: {
+            pedidoId: proximo.pedidoId,
+            admCodigoSeparador: usuario.codigoAdm,
+            admSenhaSeparador: usuario.senhaAdm,
+          },
+        },
+        select: { id: true, type: true, status: true },
+      });
+
+      await prisma.pedidos.update({
+        where: { id: associacao.id },
+        data: { jobId: job.id },
+      });
+
+      return res.status(201).json({
+        success: true,
+        job: { id: job.id, type: job.type, status: job.status },
+        pedido: proximo,
+      });
+    } catch (erroJob) {
+      await prisma.pedidos
+        .delete({ where: { id: associacao.id } })
+        .catch(() => undefined);
+      throw erroJob;
+    }
   } catch (error: unknown) {
     console.error('Erro ao associar pedido por biometria:', error);
     const message = error instanceof Error ? error.message : 'Erro interno do servidor';

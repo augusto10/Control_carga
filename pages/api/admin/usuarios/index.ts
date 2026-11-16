@@ -44,7 +44,7 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
 
   if (req.method === 'POST') {
     try {
-      const { nome, email, senha, tipo, ativo } = req.body;
+      const { nome, email, senha, tipo, ativo, codigoAdm, senhaAdm, biometria } = req.body;
 
       if (!nome || !email || !senha) {
         return res.status(400).json({ message: 'Dados obrigatórios faltando' });
@@ -65,6 +65,9 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
 
       const hashedPassword = await bcrypt.hash(senha, 10);
 
+      // Credenciais ADM do separador (opcionais). senhaAdm fica em texto
+      // puro — é repassada em claro no payload do job de automação.
+      const codigoAdmNum = Number(codigoAdm);
       const usuario = await prisma.usuario.create({
         data: {
           ...adm,
@@ -73,6 +76,9 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
           senha: hashedPassword,
           tipo: tipo || 'USUARIO',
           ativo: ativo !== undefined ? ativo : true,
+          codigoAdm: Number.isInteger(codigoAdmNum) ? codigoAdmNum : null,
+          senhaAdm: typeof senhaAdm === 'string' && senhaAdm.trim() ? senhaAdm.trim() : null,
+          biometria: typeof biometria === 'string' && biometria.trim() ? biometria.trim() : null,
         },
         select: {
           id: true,
