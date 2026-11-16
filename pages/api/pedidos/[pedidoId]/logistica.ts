@@ -1,9 +1,11 @@
 import { buscarLogisticaAtual } from '@/lib/pedido-logistica-atual';
 import prisma from '@/lib/prisma';
 import type { NextApiRequest, NextApiResponse } from 'next';
+import { hasControlPedidosAccess } from '@/lib/control-pedidos-share-access';
 import { apiExternaService } from '@/services/api-externa';
 import { fetchMergedTracking } from '@/services/sswTracking';
 import { buscarPrazoDaRota, type RotaPrazoEntrega } from '@/lib/rota-prazo-entrega';
+import { parseSswDashboardTrackingCachePayload } from '@/lib/ssw-dashboard-cache';
 
 const PEDIDO_LOGISTICA_CACHE_TTL_MS = 60_000;
 const SSW_TRACKING_CACHE_TTL_MS = 30 * 60_000;
@@ -137,6 +139,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: 'Metodo nao permitido' });
   }
 
+  if (!hasControlPedidosAccess(req.cookies)) {
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    return res.status(401).json({ error: 'Acesso nao autorizado' });
+  }
+
   const { pedidoId } = req.query;
   const id = Array.isArray(pedidoId) ? pedidoId[0] : pedidoId;
 
@@ -181,6 +188,29 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({ ssw: cachedSsw.payload });
     }
 
+    const sharedCacheEnabled = process.env.SSW_SHARED_CACHE_ENABLED !== 'false';
+    if (sharedCacheEnabled) {
+      try {
+        const sharedCache = await prisma.sswDashboardTrackingCache.findUnique({
+          where: { cacheKey: sswCacheKey },
+          select: { payload: true, expiresAt: true },
+        });
+        if (sharedCache && sharedCache.expiresAt.getTime() > Date.now()) {
+          const payload = parseSswDashboardTrackingCachePayload(sharedCache.payload);
+          if (payload) {
+            sswOnlyCache.set(sswCacheKey, {
+              expiresAt: sharedCache.expiresAt.getTime(),
+              payload,
+            });
+            return res.status(200).json({ ssw: payload });
+          }
+          console.error('[SSW dashboard cache] Payload persistido invalido.');
+        }
+      } catch (error) {
+        console.error('[SSW dashboard cache] Falha ao consultar cache persistente:', error);
+      }
+    }
+
     try {
       const tracking = await fetchMergedTracking({
         chave: chaveNfe,
@@ -203,7 +233,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           dominio: occurrence.dominio || null,
         })),
       };
-      sswOnlyCache.set(sswCacheKey, { expiresAt: Date.now() + SSW_TRACKING_CACHE_TTL_MS, payload });
+      const expiresAt = Date.now() + SSW_TRACKING_CACHE_TTL_MS;
+      sswOnlyCache.set(sswCacheKey, { expiresAt, payload });
+      if (sharedCacheEnabled) {
+        try {
+          await prisma.sswDashboardTrackingCache.upsert({
+            where: { cacheKey: sswCacheKey },
+            create: {
+              cacheKey: sswCacheKey,
+              payload: JSON.stringify(payload),
+              expiresAt: new Date(expiresAt),
+            },
+            update: {
+              payload: JSON.stringify(payload),
+              consultadoEm: new Date(),
+              expiresAt: new Date(expiresAt),
+            },
+          });
+        } catch (error) {
+          console.error('[SSW dashboard cache] Falha ao gravar cache persistente:', error);
+        }
+      }
       return res.status(200).json({ ssw: payload });
     } catch {
       return res.status(200).json({ ssw: {
@@ -224,6 +274,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (!username || !password) {
     return res.status(500).json({ error: 'Credenciais da API externa nao configuradas' });
+  }
+
+  if (String(req.query.erpOnly || '') === '1') {
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    try {
+      const [logistica, pedido] = await Promise.all([
+        apiExternaService.buscarPedidoLogistica(id, username, password, 8_000),
+        apiExternaService.buscarPedidoPorId(id, username, password),
+      ]);
+      if (!logistica && !pedido) {
+        return res.status(404).json({ error: 'Pedido nao encontrado no ERP' });
+      }
+      return res.status(200).json({
+        pedido: pedido || {},
+        logistica,
+        confirmacaoDisponivel: Boolean(logistica),
+      });
+    } catch (error) {
+      console.error(`[Pedido Logistica] Falha ao confirmar devolucao no ERP para o pedido ${id}:`, error);
+      return res.status(503).json({ error: 'Nao foi possivel confirmar o status do pedido no ERP' });
+    }
   }
 
   const cacheKey = `${id}:${chaveNfeInformada || ''}:${numeroNotaInformado || ''}:${transportadoraInformada || ''}`;
