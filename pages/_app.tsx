@@ -9,7 +9,8 @@ import { professionalTheme } from '../styles/theme';
 import { SnackbarProvider, MaterialDesignContent } from 'notistack';
 import { AppProps } from 'next/app';
 import { useRouter } from 'next/router';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import type { TipoUsuario } from '@prisma/client';
 
 // Estilização global para o Notistack (Glassmorphism)
 const StyledMaterialDesignContent = styled(MaterialDesignContent)(({ theme }) => ({
@@ -75,11 +76,16 @@ function MyApp({ Component, pageProps }: AppProps) {
       return page;
     }
 
-    const Comp: any = Component as any;
+    const Comp = Component as typeof Component & {
+      usesAppLayout?: boolean;
+      pageTitle?: string;
+      allowedRoles?: TipoUsuario[];
+      hidePageHeader?: boolean;
+    };
 
     if (Comp.usesAppLayout) {
       return (
-        <ProtectedRoute>
+        <ProtectedRoute allowedRoles={Comp.allowedRoles}>
           {page}
         </ProtectedRoute>
       );
@@ -96,8 +102,8 @@ function MyApp({ Component, pageProps }: AppProps) {
           .join(' / ');
 
     return (
-      <ProtectedRoute>
-        <AppLayout title={Comp.pageTitle || path}>
+      <ProtectedRoute allowedRoles={Comp.allowedRoles}>
+        <AppLayout title={Comp.pageTitle || path} showHeader={!Comp.hidePageHeader}>
           {page}
         </AppLayout>
       </ProtectedRoute>

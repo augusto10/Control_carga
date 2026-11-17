@@ -5,8 +5,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import Box from '@mui/material/Box';
 import { USER_TYPES } from '../types/auth-types';
 import { PUBLIC_ROUTES } from '../lib/public-routes';
-
-type TipoUsuario = typeof USER_TYPES.ADMIN | typeof USER_TYPES.GERENTE | typeof USER_TYPES.USUARIO;
+import type { TipoUsuario } from '@prisma/client';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -38,6 +37,17 @@ export default function ProtectedRoute({
       return;
     }
 
+    // Separador só existe dentro da área de separação: qualquer outra rota
+    // volta para a central dele — independente dos allowedRoles da página.
+    if (
+      isAuthenticated &&
+      user?.tipo === USER_TYPES.SEPARADOR &&
+      !router.pathname.startsWith('/separador')
+    ) {
+      router.replace('/separador');
+      return;
+    }
+
     // Se está autenticado, verifica as permissões
     if (isAuthenticated && user) {
       const hasPermission = allowedRoles.includes(user.tipo);
@@ -46,7 +56,7 @@ export default function ProtectedRoute({
         router.replace('/acesso-negado');
       }
     }
-  }, [isLoading, isAuthenticated, user, router.pathname, allowedRoles, redirectTo]);
+  }, [isLoading, isAuthenticated, user, router, allowedRoles, redirectTo]);
 
   // Mostra um loader enquanto verifica a autenticação
   if (isLoading) {
@@ -64,6 +74,16 @@ export default function ProtectedRoute({
 
   // Se não está autenticado e não é rota pública, não renderiza nada (vai redirecionar)
   if (!isAuthenticated && !PUBLIC_ROUTES.includes(router.pathname)) {
+    return null;
+  }
+
+  // Separador fora de /separador não renderiza nada (vai redirecionar)
+  if (
+    isAuthenticated &&
+    user?.tipo === USER_TYPES.SEPARADOR &&
+    !router.pathname.startsWith('/separador') &&
+    !PUBLIC_ROUTES.includes(router.pathname)
+  ) {
     return null;
   }
 
