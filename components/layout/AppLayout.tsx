@@ -19,7 +19,8 @@ import {
   History,
   Map,
   Tags,
-  Bot
+  Bot,
+  ScanLine
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { clsx, type ClassValue } from 'clsx';
@@ -67,6 +68,7 @@ export function AppLayout({
 
   const menuItems = [
     { name: 'Início', icon: LayoutDashboard, href: '/', exact: true },
+    { name: 'Minha Separação', icon: ScanLine, href: '/separador', roles: ['SEPARADOR', 'ADMIN'] },
     { name: 'Painéis', icon: LayoutDashboard, href: '/paineis' },
     { 
       name: 'Pedidos', 
@@ -259,6 +261,7 @@ export function AppLayout({
               .filter((item: any) => {
                 if (hiddenMenuNames.has(item.name)) return false;
                 if (item.adminOnly && user?.tipo !== 'ADMIN' && user?.tipo !== 'GERENTE') return false;
+                if (item.roles && Array.isArray(item.roles)) return item.roles.includes(user?.tipo);
                 return true;
               })
               .map((item: any) => {

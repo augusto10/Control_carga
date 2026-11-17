@@ -7,6 +7,7 @@ import {
 import { sincronizarPedidoDoJob } from '@/lib/separacao-job-sync';
 
 const JOB_TYPE_SEPARACAO = 'IMPRIMIR_LISTA_SEPARACAO';
+const JOB_TYPE_CONCLUIR_SEPARACAO = 'CONCLUIR_SEPARACAO';
 
 /**
  * POST /api/automacao/jobs/[id]/complete
@@ -74,9 +75,12 @@ async function handler(req: AgentAuthenticatedRequest, res: NextApiResponse) {
     }
 
     // Reflete o resultado no Pedidos do banco principal:
-    // sucesso → FINALIZADO; falha → FALHA_AUTOMACAO (pedido volta à fila).
+    // sucesso → FINALIZADO; falha → FALHA_AUTOMACAO (pedido volta à fila),
+    // exceto CONCLUIR_SEPARACAO que volta a EM_SEPARACAO para retry na central.
     if (jobAtual?.type === JOB_TYPE_SEPARACAO) {
       await sincronizarPedidoDoJob(id, success);
+    } else if (jobAtual?.type === JOB_TYPE_CONCLUIR_SEPARACAO) {
+      await sincronizarPedidoDoJob(id, success, 'EM_SEPARACAO');
     }
 
     return res.status(200).json({ success: true });
