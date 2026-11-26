@@ -235,10 +235,16 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
     }
   }
 
+  // Coluna flex com altura definitiva: h-full resolve na cadeia
+  // h-screen → main.flex-1 → wrapper (altura real, sem unidades de viewport
+  // que WebViews antigas ignoram). O padding inferior reserva a área da
+  // barra fixa (~73px + margem — sem env(), pois WebViews antigas descartam
+  // a declaração inteira e a barra sobrepõe o card). overflow-hidden
+  // impede que conteúdo excedente invada a área da barra.
   return (
-    <div className="h-[calc(100%-139px)]">
+    <div className="flex h-full flex-col overflow-hidden pb-[5.5rem]">
       {/* Header compacto: o produto é o protagonista da tela */}
-      <div className="mb-3 flex items-center gap-2.5">
+      <div className="mb-3 flex shrink-0 items-center gap-2.5">
         <button
           type="button"
           onClick={() => router.push('/separador')}
@@ -271,26 +277,26 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
         </div>
       </div>
 
-      <div className="space-y-4">
+      <div className="flex min-h-0 flex-1 flex-col">
         {erro ? (
-          <div className="rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">{erro}</div>
+          <div className="mb-3 shrink-0 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">{erro}</div>
         ) : null}
 
         {loading ? (
-          // Skeleton com a forma do card — evita layout shift ao carregar.
-          <div className="animate-pulse space-y-2">
-            <div className="h-1 w-full rounded-full bg-slate-100" />
-            <div className="flex items-center justify-between">
+          // Skeleton com a mesma forma flex do card — evita layout shift.
+          <div className="flex min-h-0 flex-1 animate-pulse flex-col gap-2">
+            <div className="h-1 w-full shrink-0 rounded-full bg-slate-100" />
+            <div className="flex shrink-0 items-center justify-between">
               <div className="h-12 w-12 rounded-xl bg-slate-100" />
               <div className="h-4 w-28 rounded bg-slate-100" />
               <div className="h-12 w-12 rounded-xl bg-slate-100" />
             </div>
-            <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="h-52 w-full rounded-2xl bg-slate-100" />
-              <div className="mt-3 h-4 w-3/4 rounded bg-slate-100" />
-              <div className="mt-2 h-3 w-1/2 rounded bg-slate-100" />
-              <div className="mt-3 h-1.5 w-full rounded-full bg-slate-100" />
-              <div className="mt-3 flex items-center justify-center gap-2">
+            <div className="flex min-h-0 flex-1 flex-col rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="min-h-0 w-full flex-1 rounded-2xl bg-slate-100" />
+              <div className="mt-3 h-4 w-3/4 shrink-0 rounded bg-slate-100" />
+              <div className="mt-2 h-3 w-1/2 shrink-0 rounded bg-slate-100" />
+              <div className="mt-3 h-1.5 w-full shrink-0 rounded-full bg-slate-100" />
+              <div className="mt-3 flex shrink-0 items-center justify-center gap-2">
                 <div className="h-12 w-12 rounded-xl bg-slate-100" />
                 <div className="h-4 w-16 rounded bg-slate-100" />
                 <div className="h-12 w-12 rounded-xl bg-slate-100" />
@@ -318,6 +324,7 @@ type PageWithFlags = React.FC & {
   pageTitle?: string;
   allowedRoles?: TipoUsuario[];
   hidePageHeader?: boolean;
+  hideAppHeader?: boolean;
 };
 
 const SeparadorPedidoPage: PageWithFlags = () => {
@@ -344,6 +351,9 @@ const SeparadorPedidoPage: PageWithFlags = () => {
 
 SeparadorPedidoPage.pageTitle = 'Separação de Pedido';
 SeparadorPedidoPage.hidePageHeader = true;
+// Sem a barra superior do app (menu/título/user): todo o espaço do viewport
+// fica para a bipagem no coletor.
+SeparadorPedidoPage.hideAppHeader = true;
 SeparadorPedidoPage.allowedRoles = [USER_TYPES.SEPARADOR, USER_TYPES.ADMIN];
 
 export default SeparadorPedidoPage;

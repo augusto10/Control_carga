@@ -9,7 +9,7 @@ import { professionalTheme } from '../styles/theme';
 import { SnackbarProvider, MaterialDesignContent } from 'notistack';
 import { AppProps } from 'next/app';
 import { useRouter } from 'next/router';
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import type { TipoUsuario } from '@prisma/client';
 
 // Estilização global para o Notistack (Glassmorphism)
@@ -81,6 +81,7 @@ function MyApp({ Component, pageProps }: AppProps) {
       pageTitle?: string;
       allowedRoles?: TipoUsuario[];
       hidePageHeader?: boolean;
+      hideAppHeader?: boolean;
     };
 
     if (Comp.usesAppLayout) {
@@ -103,7 +104,7 @@ function MyApp({ Component, pageProps }: AppProps) {
 
     return (
       <ProtectedRoute allowedRoles={Comp.allowedRoles}>
-        <AppLayout title={Comp.pageTitle || path} showHeader={!Comp.hidePageHeader}>
+        <AppLayout title={Comp.pageTitle || path} showHeader={!Comp.hidePageHeader} hideTopBar={Comp.hideAppHeader}>
           {page}
         </AppLayout>
       </ProtectedRoute>

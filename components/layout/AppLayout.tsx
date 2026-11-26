@@ -39,6 +39,7 @@ interface AppLayoutProps {
   breadcrumbs?: Array<{ label: string; href?: string }>;
   actions?: React.ReactNode;
   fluid?: boolean;
+  hideTopBar?: boolean;
 }
 
 export function AppLayout({ 
@@ -48,7 +49,8 @@ export function AppLayout({
   showHeader = true,
   breadcrumbs,
   actions,
-  fluid = false
+  fluid = false,
+  hideTopBar = false
 }: AppLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
@@ -219,7 +221,7 @@ export function AppLayout({
   const sidebarExpanded = !sidebarCollapsed || sidebarHoverExpanded;
 
   return (
-    <div className="h-screen overflow-hidden bg-app-bg flex text-textMain">
+    <div className="app-viewport-h overscroll-none overflow-hidden bg-app-bg flex text-textMain">
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
         <div 
@@ -377,7 +379,8 @@ export function AppLayout({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Header */}
+        {/* Header — ocultável por página (hideTopBar), ex.: bipagem no coletor */}
+        {!hideTopBar && (
         <header className="h-16 bg-white/80 backdrop-blur-md border-b border-slate-200 flex items-center justify-between px-4 md:px-8 sticky top-0 z-30">
           <div className="flex items-center gap-4">
             <button 
@@ -419,11 +422,12 @@ export function AppLayout({
             </div>
           </div>
         </header>
+        )}
 
         {/* Main Content */}
         <main className="flex-1 p-4 md:p-8 overflow-y-auto">
           <div className={cn(
-            "mx-auto animate-in fade-in duration-500",
+            "mx-auto h-full animate-in fade-in duration-500",
             fluid ? "max-w-none" : "max-w-7xl"
           )}>
             {showHeader && (
