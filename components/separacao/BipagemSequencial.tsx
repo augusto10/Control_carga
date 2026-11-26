@@ -69,7 +69,6 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
   // Navegação por produtoId (não por índice): o re-sort ao chegar a marca do
   // catálogo não rouba o card em foco.
   const [atualId, setAtualId] = useState<string | null>(null);
-  const [bufferLeitura, setBufferLeitura] = useState('');
   const [codigoManual, setCodigoManual] = useState('');
   const [feedback, setFeedback] = useState<{ tipo: 'sucesso' | 'erro' | 'info'; mensagem: string } | null>(null);
   // Input manual colapsável: o coletor não tem teclado físico e o teclado
@@ -82,8 +81,13 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
   // Bottom sheet de revisão aberto pelo botão Concluir.
   const [revisaoAberta, setRevisaoAberta] = useState(false);
   const [revisaoVisivel, setRevisaoVisivel] = useState(false);
+  const [imagemExpandida, setImagemExpandida] = useState(false);
 
-  const inputRef = useRef<HTMLInputElement>(null);
+  // Buffer do wedge do scanner em ref: não precisa de input focado, então o
+  // teclado virtual nunca abre no Android.
+  const bufferLeituraRef = useRef('');
+  const processarLeituraRef = useRef<(codigo: string) => void>(() => {});
+  const audioRef = useRef<AudioContext | null>(null);
   const feedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const avancoTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -140,8 +144,43 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itensOrdenados]);
 
+  // Captura global do scanner (keyboard wedge): os caracteres chegam como
+  // keydown no document mesmo sem elemento focado. Ignora quando um campo
+  // real está focado (ex.: código manual) para não competir com a digitação.
   useEffect(() => {
-    inputRef.current?.focus();
+    function handleScannerKeyDown(event: KeyboardEvent) {
+      const alvo = event.target;
+      if (
+        alvo instanceof HTMLInputElement ||
+        alvo instanceof HTMLTextAreaElement ||
+        (alvo instanceof HTMLElement && alvo.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.key === 'Enter') {
+        const valor = bufferLeituraRef.current.trim();
+        bufferLeituraRef.current = '';
+        if (!valor) return;
+        // Impede que o Enter do wedge re-ative um botão focado (ex.: "+").
+        event.preventDefault();
+        processarLeituraRef.current(valor);
+        return;
+      }
+      if (
+        event.key.length === 1 &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        // Uma leitura começando com botão focado (após toque em "+", "Concluir"
+        // etc.) remove o foco dele — sem isso, o sufixo Enter do wedge ou um
+        // espaço no código re-executariam o clique do botão.
+        if (alvo instanceof HTMLButtonElement) alvo.blur();
+        bufferLeituraRef.current += event.key;
+      }
+    }
+    document.addEventListener('keydown', handleScannerKeyDown);
+    return () => document.removeEventListener('keydown', handleScannerKeyDown);
   }, []);
 
   useEffect(
@@ -161,9 +200,57 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
     }
   }
 
+  // Confirmação sonora via Web Audio: beep agudo duplo no sucesso, buzzer
+  // grave no erro. Sem arquivos de áudio — funciona offline no coletor.
+  // O AudioContext é criado na primeira interação (gesto do usuário), então
+  // não esbarra na política de autoplay do navegador.
+  function tocarSom(tipo: 'sucesso' | 'erro') {
+    try {
+      const Ctor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!Ctor) return;
+      audioRef.current ??= new Ctor();
+      const ctx = audioRef.current;
+      if (ctx.state === 'suspended') void ctx.resume();
+
+      const notas: Array<{ freq: number; inicio: number; duracao: number; tipo: OscillatorType }> =
+        tipo === 'sucesso'
+          ? [
+              { freq: 1046, inicio: 0, duracao: 0.08, tipo: 'sine' },
+              { freq: 1568, inicio: 0.09, duracao: 0.1, tipo: 'sine' },
+            ]
+          : [{ freq: 196, inicio: 0, duracao: 0.25, tipo: 'square' }];
+
+      notas.forEach(({ freq, inicio, duracao, tipo: tipoOnda }) => {
+        const osc = ctx.createOscillator();
+        const ganho = ctx.createGain();
+        const t0 = ctx.currentTime + inicio;
+        osc.type = tipoOnda;
+        osc.frequency.value = freq;
+        // Envelope curto evita o "clique" no início/fim do tom.
+        ganho.gain.setValueAtTime(0.0001, t0);
+        ganho.gain.exponentialRampToValueAtTime(0.3, t0 + 0.01);
+        ganho.gain.exponentialRampToValueAtTime(0.0001, t0 + duracao);
+        osc.connect(ganho).connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + duracao + 0.02);
+      });
+    } catch {
+      // Audio indisponível (política do navegador, WebView antiga): o feedback
+      // visual/háptico já cobre a confirmação — não interrompe a bipagem.
+    }
+  }
+
   function dispararFeedback(tipo: 'sucesso' | 'erro' | 'info', mensagem: string) {
-    if (tipo === 'sucesso') vibrar(50);
-    else if (tipo === 'erro') vibrar([80, 40, 80]);
+    if (tipo === 'sucesso') {
+      vibrar(50);
+      tocarSom('sucesso');
+    } else if (tipo === 'erro') {
+      vibrar([80, 40, 80]);
+      tocarSom('erro');
+    }
     setFeedback({ tipo, mensagem });
     if (feedbackTimeoutRef.current) clearTimeout(feedbackTimeoutRef.current);
     feedbackTimeoutRef.current = setTimeout(() => setFeedback(null), 3000);
@@ -237,14 +324,9 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
     if (novaQuantidade >= meta) agendarAutoAvanco(item.produtoId);
   }
 
-  function handleInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    const valor = bufferLeitura.trim();
-    setBufferLeitura('');
-    if (!valor) return;
-    processarLeitura(valor);
-  }
+  // Mantém a referência sempre apontando para o processarLeitura mais recente
+  // (o listener de keydown do scanner é registrado uma única vez).
+  processarLeituraRef.current = processarLeitura;
 
   function handleManualSubmit() {
     const valor = codigoManual.trim();
@@ -275,17 +357,6 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
     setTimeout(() => setRevisaoAberta(false), 300);
   }
 
-  // Mantém o foco no input invisível (bipador), mas sem roubar o foco quando o
-  // usuário está digitando no campo manual ou em outro campo de texto.
-  function manterFocoNoBipador() {
-    setTimeout(() => {
-      const ativo = document.activeElement;
-      const focoEmOutroCampo =
-        ativo instanceof HTMLInputElement || ativo instanceof HTMLTextAreaElement;
-      if (!focoEmOutroCampo) inputRef.current?.focus();
-    }, 150);
-  }
-
   const metaAtual = itemAtual ? metaDoItem(itemAtual) : 0;
   const statusAtual = itemAtual ? statusDoItem(itemAtual) : 'pendente';
   const completoAtual = statusAtual === 'completo';
@@ -296,23 +367,12 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
   const codigoBarrasProduto = itemAtual?.codigoBarrasProduto || itemAtual?.codigoBarras;
 
   return (
-    <div className="space-y-3">
-      {/* Input invisível sempre focado, captura o bipador (teclado + Enter) */}
-      <input
-        ref={inputRef}
-        value={bufferLeitura}
-        onChange={(event) => setBufferLeitura(event.target.value)}
-        onKeyDown={handleInputKeyDown}
-        onBlur={manterFocoNoBipador}
-        className="sr-only"
-        autoComplete="off"
-      />
-
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       {/* Navegação sequencial: um produto por vez */}
       {itemAtual ? (
-        <div className="space-y-2">
+        <div className="flex min-h-0 flex-1 flex-col gap-2">
           {/* Progresso geral do pedido — sempre visível sem custo de altura */}
-          <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100">
+          <div className="h-1 w-full shrink-0 overflow-hidden rounded-full bg-slate-100">
             <div
               className={cn(
                 'h-full rounded-full transition-all',
@@ -324,7 +384,7 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
             />
           </div>
 
-          <div className="flex items-center justify-between">
+          <div className="flex shrink-0 items-center justify-between">
             <button
               type="button"
               onClick={() => navegar(-1)}
@@ -367,7 +427,7 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
               if (Math.abs(deslocamento) >= 50) navegar(deslocamento < 0 ? 1 : -1);
             }}
             className={cn(
-              'rounded-3xl border bg-white p-4 shadow-sm transition-colors duration-300',
+              'flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border bg-white p-3 shadow-sm transition-colors duration-300',
               flashId === itemAtual.produtoId
                 ? 'border-emerald-300 bg-emerald-50 ring-2 ring-emerald-300'
                 : completoAtual
@@ -375,7 +435,20 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
                   : 'border-slate-200'
             )}
           >
-            <div className="flex h-52 w-full items-center justify-center overflow-hidden rounded-2xl border border-slate-100 bg-slate-50">
+            {/* Imagem elástica: absorve a altura disponível do card.
+                Clicável quando existe imagem — abre lightbox para conferir
+                detalhes do produto sem depender do tamanho reduzido. */}
+            <div
+              role={itemAtual.imagemUrl ? 'button' : undefined}
+              aria-label={itemAtual.imagemUrl ? `Ampliar foto de ${itemAtual.nome}` : undefined}
+              onClick={() => {
+                if (itemAtual.imagemUrl) setImagemExpandida(true);
+              }}
+              className={cn(
+                'flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-2xl border border-slate-100 bg-slate-50',
+                itemAtual.imagemUrl && 'cursor-zoom-in'
+              )}
+            >
               {itemAtual.imagemUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -388,7 +461,7 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
               )}
             </div>
 
-            <div className="mt-3 flex items-start justify-between gap-3">
+            <div className="mt-2 flex shrink-0 items-start justify-between gap-3">
               <p className="min-w-0 flex-1 text-sm font-bold text-slate-900">{itemAtual.nome}</p>
               <Badge variant={variantDoStatus(statusAtual)}>
                 {statusAtual === 'completo'
@@ -399,7 +472,7 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
               </Badge>
             </div>
 
-            <div className="mt-2 space-y-0.5 text-xs text-slate-500">
+            <div className="mt-2 shrink-0 space-y-0.5 text-xs text-slate-500">
               <p>
                 <span className="font-semibold">Código Adm.:</span>{' '}
                 {itemAtual.codigoAdm || itemAtual.codigo || itemAtual.codigoBarras || itemAtual.produtoId}
@@ -417,7 +490,7 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
               ) : null}
             </div>
 
-            <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full border border-slate-200 bg-slate-100">
+            <div className="mt-2 h-1.5 w-full shrink-0 overflow-hidden rounded-full border border-slate-200 bg-slate-100">
               <div
                 className={cn(
                   'h-full rounded-full transition-all',
@@ -427,7 +500,7 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
               />
             </div>
 
-            <div className="mt-3 flex items-center justify-center gap-3">
+            <div className="mt-2 flex shrink-0 items-center justify-center gap-3">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -455,7 +528,7 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
 
             {/* Bipagem manual: fallback colapsável — o coletor não tem
                 teclado físico e o teclado virtual cobre metade da tela */}
-            <div className="mt-3 border-t border-slate-100 pt-3">
+            <div className="mt-2 shrink-0 border-t border-slate-100 pt-2">
               {campoManualAberto ? (
                 <div className="flex gap-2">
                   <div className="relative flex-1">
@@ -507,8 +580,41 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
         </div>
       ) : null}
 
+      {/* Lightbox da foto do produto: detalhe quando a imagem do card
+          está reduzida. Toque no fundo ou no X fecha. */}
+      {imagemExpandida && itemAtual?.imagemUrl ? (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/90 p-4"
+          onClick={() => setImagemExpandida(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Foto ampliada de ${itemAtual.nome}`}
+        >
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              setImagemExpandida(false);
+            }}
+            aria-label="Fechar foto ampliada"
+            className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white"
+          >
+            <X className="h-6 w-6" />
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={itemAtual.imagemUrl}
+            alt={itemAtual.nome}
+            className="max-h-full max-w-full object-contain"
+            onClick={(event) => event.stopPropagation()}
+          />
+        </div>
+      ) : null}
+
       {/* Barra fixa: placeholder de alterar qtd. + abre a revisão */}
-      <div className="fixed inset-x-0 bottom-0 z-40 flex gap-2 border-t border-slate-200 bg-white px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:left-20">
+      {/* pb fixo: env(safe-area-inset-bottom) é descartado por WebViews
+          antigas, o que invalidaria a declaração inteira */}
+      <div className="fixed inset-x-0 bottom-0 z-40 flex gap-2 border-t border-slate-200 bg-white px-3 pb-3 pt-3 md:left-20">
         <button
           type="button"
           onClick={() => dispararFeedback('info', 'Alteração de quantidade via automação — em breve.')}
@@ -533,7 +639,7 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
         <div
           role="status"
           className={cn(
-            'fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium shadow-lg md:left-24',
+            'fixed inset-x-4 bottom-[5.5rem] z-50 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium shadow-lg md:left-24',
             feedback.tipo === 'sucesso'
               ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
               : feedback.tipo === 'erro'
