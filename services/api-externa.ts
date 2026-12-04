@@ -1,4 +1,5 @@
 import axios, { AxiosInstance } from 'axios';
+import { normalizeSantriNote, matchSantriNote } from '@/lib/conferencia-faturas/santri';
 
 const API_EXTERNA_DEFAULT_BASE_URL =
   'http://ec2-15-229-152-29.sa-east-1.compute.amazonaws.com';
@@ -124,6 +125,7 @@ interface ConsultaNotasFiscaisResponse {
 }
 
 class APIExternaService {
+  private conferenciaDateCache = new Map<string, { expiresAt: number; promise: Promise<Record<string, any>[]> }>();
   private apiInstance: AxiosInstance;
   private token: string | null = null;
   private tokenExpiration: number | null = null;
@@ -188,7 +190,7 @@ class APIExternaService {
 
     this.loginPromise = (async () => {
     try {
-      console.log('[API Externa] Tentando login com username:', username);
+      console.log('[API Externa] Tentando autenticação.');
       
       const params = new URLSearchParams();
       params.append('username', username);
@@ -254,6 +256,55 @@ class APIExternaService {
       console.warn('[API Externa] Autenticacao indisponivel:', this.lastAuthError);
     }
     return token !== null;
+  }
+
+  // Consulta estrita para auditoria financeira: não confunde número da nota com ID
+  // e não transforma falhas de autenticação/rede em "nota inexistente".
+  async consultarNotaParaConferencia(
+    ref: { number: string; series: string | null; key: string | null; issuer?: string | null; date?: string | null },
+    username: string,
+    password: string
+  ): Promise<Record<string, any> | null> {
+    if (!await this.ensureAuthenticated(username, password)) throw new Error('Santri indisponível para autenticação');
+    if (!ref.key && !ref.series) throw new Error('Série da nota não informada');
+    const path = ref.key
+      ? `/api/v1/notas-fiscais/identificacao-nfe/${encodeURIComponent(ref.key)}`
+      : `/api/v1/notas-fiscais/numero/${encodeURIComponent(ref.number)}/${encodeURIComponent(ref.series!)}`;
+    try {
+      const response = await this.apiInstance.get<Record<string, any>>(path, { timeout: 12000, validateStatus: status => status < 500 });
+      if (response.status === 404 || response.status === 204) return null;
+      if (response.status !== 200) throw new Error('Consulta Santri não concluída');
+      return response.data || null;
+    } catch (error) {
+      // A rota por número está retornando HTTP 500 neste ambiente. Consultar a
+      // lista documentada por data permite validar a identidade sem usar número como ID.
+      if (!ref.date || !/^\d{4}-\d{2}-\d{2}$/.test(ref.date) || (!ref.key && (!ref.series || !ref.issuer))) throw error;
+      const cacheKey = `${username}|${ref.date}`;
+      const cached = this.conferenciaDateCache.get(cacheKey);
+      if (!cached || cached.expiresAt < Date.now()) {
+        if (this.conferenciaDateCache.size >= 10) this.conferenciaDateCache.delete(this.conferenciaDateCache.keys().next().value!);
+        const [ano, mes, dia] = ref.date.split('-').map(Number);
+        const promise = (async () => {
+          const rows: Record<string, any>[] = [];
+          for (let offset = 0; offset < 2000; offset += 500) {
+            const response = await this.apiInstance.get<ConsultaNotasFiscaisResponse>('/api/v1/notas-fiscais/completas', { params: { ano, mes, dia, limit: 500, offset }, timeout: 12000 });
+            if (!Array.isArray(response.data?.data) || !Number.isFinite(response.data.total)) throw new Error('Resposta Santri incompleta');
+            rows.push(...response.data.data);
+            if (rows.length >= response.data.total) return rows;
+            if (!response.data.data.length) throw new Error('Paginação Santri incompleta');
+          }
+          throw new Error('Consulta diária excede o limite de segurança; use a chave NF-e');
+        })();
+        this.conferenciaDateCache.set(cacheKey, { expiresAt: Date.now() + 60000, promise });
+      }
+      let rows: Record<string, any>[];
+      try { rows = await this.conferenciaDateCache.get(cacheKey)!.promise; }
+      catch (failure) { this.conferenciaDateCache.delete(cacheKey); throw failure; }
+      const exactRef = { ...ref, issuer: ref.issuer || null };
+      const matches = rows.filter(row => matchSantriNote(exactRef, normalizeSantriNote(row)));
+      if (matches.length > 1) throw Object.assign(new Error('Mais de uma nota corresponde à referência'), { code: 'AMBIGUOUS_NOTE' });
+      return matches[0] || null;
+    }
   }
 
   async buscarNotaFiscalPorNumeroSerie(
@@ -1029,6 +1080,35 @@ class APIExternaService {
       );
       return null;
     }
+  }
+
+  async listarNotasFiscaisPorPeriodo(
+    start: string,
+    end: string,
+    username: string,
+    password: string,
+    maxRegistros = 20000
+  ): Promise<Record<string, any>[] | null> {
+    if (!await this.ensureAuthenticated(username, password)) return null;
+    const from = new Date(`${start}T00:00:00Z`), to = new Date(`${end}T00:00:00Z`);
+    if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || from > to || (to.getTime() - from.getTime()) / 86400000 > 366) {
+      throw new Error('Selecione um período de até 12 meses para consultar notas do ERP.');
+    }
+    const notes: Record<string, any>[] = [];
+    for (let day = from; day <= to; day = new Date(day.getTime() + 86400000)) {
+      let dayCount = 0;
+      for (let offset = 0; offset < maxRegistros; offset += 500) {
+        const response = await this.apiInstance.get<ConsultaNotasFiscaisResponse>('/api/v1/notas-fiscais/completas', {
+          params: { ano: day.getUTCFullYear(), mes: day.getUTCMonth() + 1, dia: day.getUTCDate(), limit: 500, offset }, timeout: 20000,
+        });
+        if (!Array.isArray(response.data?.data) || !Number.isFinite(response.data.total)) throw new Error('Resposta incompleta ao consultar notas do ERP.');
+        notes.push(...response.data.data); dayCount += response.data.data.length;
+        if (offset + response.data.data.length >= response.data.total) break;
+        if (!response.data.data.length) throw new Error('Paginação incompleta ao consultar notas do ERP.');
+        if (dayCount > maxRegistros) throw new Error('O período selecionado excedeu o limite seguro de notas ERP. Reduza o período.');
+      }
+    }
+    return notes;
   }
 
   async listarApuracoes(

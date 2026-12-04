@@ -154,6 +154,7 @@ export function AppLayout({
         { name: 'Pendências de Entrega', href: '/relatorios/pendencias-entrega' },
         { name: 'Resumo de Pedidos', href: '/relatorios/resumo-pedidos' },
         { name: 'Fretes', href: '/relatorios/fretes' },
+        { name: 'Conferência de Faturas', href: '/relatorios/conferencia-faturas', roles: ['ADMIN'] },
       ]
     },
     {

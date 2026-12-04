@@ -221,6 +221,43 @@ export async function trackingDanfe(chaveNfe: string): Promise<TrackingDanfeResp
   return data;
 }
 
+export async function trackingPorRemetente(chaveNfe: string): Promise<SswGenericResponse> {
+  const cnpj = String(process.env.SSW_TRACKING_CNPJ || '').replace(/\D/g, '');
+  if (!/^\d{14}$/.test(cnpj)) {
+    throw new Error('CNPJ remetente não configurado para rastreamento SSW');
+  }
+  if (!/^\d{44}$/.test(chaveNfe)) {
+    throw new Error('Chave NF-e inválida para rastreamento SSW');
+  }
+
+  const senha = process.env.SSW_TRACKING_PASSWORD || '';
+  const payload: Record<string, string> = { cnpj, chave_nfe: chaveNfe };
+  if (senha) payload.senha = senha;
+
+  const response = await fetch(`${SSW_API_BASE_URL}/tracking`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      accept: 'application/json',
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  const data: SswGenericResponse | null = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(`Falha ao consultar rastreamento SSW por remetente (${response.status})`);
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Resposta inválida do rastreamento SSW por remetente');
+  }
+  if (data.success !== true) {
+    throw new Error('SSW não confirmou o rastreamento por remetente');
+  }
+
+  return data;
+}
+
 type NotaFiscalResponse = {
   erro?: boolean;
   mensagem?: string;

@@ -213,6 +213,7 @@ export async function sincronizarCacheSituacoesEntrega(
           chave: chaveNfe,
           numeroNota: pedido.numeroNota,
           transportadora: pedido.transportadoraNome,
+          forceRefresh: true,
         });
         const entregue = Boolean(tracking.delivered);
         await prisma.sswEntregaConsulta.upsert({
