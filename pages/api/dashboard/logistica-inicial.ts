@@ -4,7 +4,7 @@ import { apiExternaService } from '@/services/api-externa';
 import { getPedidosDashboard } from '@/lib/dashboard-external-cache';
 import { montarDashboardPorSnapshot } from '@/lib/logistica-snapshot';
 import { obterStatusPrincipalDoPedido } from '@/lib/dashboard-order-status';
-import { codigoAdmDoProduto } from '@/lib/pedido-pendencias';
+import { codigoAdmDoProduto, pedidoTemDevolucao } from '@/lib/pedido-pendencias';
 import { getLabelProductAdmById, getLabelProductBrandById } from '@/lib/label-products-catalog';
 import { buscarPrazoDaRota, type RotaPrazoEntrega } from '@/lib/rota-prazo-entrega';
 import { isPedidoElegivelPorDataDoAlerta } from '@/lib/dashboard-alert-eligibility';
@@ -1413,7 +1413,9 @@ export default async function handler(
             return null;
           }
 
-          const possuiPendencia = isPedidoComPendencias(pedido, logistica);
+          const possuiPendencia = !pedidoTemDevolucao(pedido, logistica) &&
+            !isSeparacaoCancelada(pedido, logistica) &&
+            (possuiProdutosFaltandoNoConsolidado(pedido) || isPedidoComPendencias(pedido, logistica));
           if (
             !isPedidoPermitidoNoDashboard(pedido, logistica, !tipoEntregaLista && !tipoEntregaInicial) &&
             !possuiPendencia
