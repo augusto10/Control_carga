@@ -20,7 +20,7 @@ Validação real em produção, autorizada pelo usuário: entre agosto e novembr
 
 ## Acesso
 
-Página `/relatorios/conferencia-faturas`, em **Relatórios e Análises → Conferência de Faturas**, disponível para ADMIN. As APIs usam a mesma sessão do sistema e exigem `JWT_SECRET` configurado, sem segredo padrão.
+Página `/relatorios/conferencia-faturas`, em **Financeiro → Conferência de Faturas**, disponível para ADMIN. As APIs usam a mesma sessão do sistema e exigem `JWT_SECRET` configurado, sem segredo padrão.
 
 A consulta abre com todas as faturas carregadas, sem restringir automaticamente ao mês atual. Os filtros de início/fim continuam disponíveis para selecionar o período desejado. A página informa que possui seu próprio layout ao aplicativo, evitando duplicação de menu, cabeçalho e título.
 

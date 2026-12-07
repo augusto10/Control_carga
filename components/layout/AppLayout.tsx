@@ -19,7 +19,8 @@ import {
   History,
   Map,
   Tags,
-  Bot
+  Bot,
+  Wallet
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { clsx, type ClassValue } from 'clsx';
@@ -144,6 +145,14 @@ export function AppLayout({
         { name: 'Relatórios', href: '/materiais/relatorios', roles: ['ADMIN','GERENTE'] },
       ]
     },
+    {
+      name: 'Financeiro',
+      icon: Wallet,
+      roles: ['ADMIN'],
+      children: [
+        { name: 'Conferência de Faturas', href: '/relatorios/conferencia-faturas', roles: ['ADMIN'] },
+      ]
+    },
     { 
       name: 'Relatórios e Análises', 
       icon: LayoutDashboard,
@@ -154,7 +163,6 @@ export function AppLayout({
         { name: 'Pendências de Entrega', href: '/relatorios/pendencias-entrega' },
         { name: 'Resumo de Pedidos', href: '/relatorios/resumo-pedidos' },
         { name: 'Fretes', href: '/relatorios/fretes' },
-        { name: 'Conferência de Faturas', href: '/relatorios/conferencia-faturas', roles: ['ADMIN'] },
       ]
     },
     {
@@ -260,6 +268,7 @@ export function AppLayout({
               .filter((item: any) => {
                 if (hiddenMenuNames.has(item.name)) return false;
                 if (item.adminOnly && user?.tipo !== 'ADMIN' && user?.tipo !== 'GERENTE') return false;
+                if (item.roles && Array.isArray(item.roles)) return item.roles.includes(user?.tipo);
                 return true;
               })
               .map((item: any) => {
