@@ -1,10 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { hasControlPedidosAccess } from '@/lib/control-pedidos-share-access';
 import { apiExternaService } from '@/services/api-externa';
 import { getPedidosDashboard } from '@/lib/dashboard-external-cache';
 import { montarDashboardPorSnapshot } from '@/lib/logistica-snapshot';
 import { obterStatusPrincipalDoPedido } from '@/lib/dashboard-order-status';
-import { codigoAdmDoProduto } from '@/lib/pedido-pendencias';
+import { codigoAdmDoProduto, pedidoTemDevolucao } from '@/lib/pedido-pendencias';
 import { getLabelProductAdmById, getLabelProductBrandById } from '@/lib/label-products-catalog';
 import { buscarPrazoDaRota, type RotaPrazoEntrega } from '@/lib/rota-prazo-entrega';
 import { isPedidoElegivelPorDataDoAlerta } from '@/lib/dashboard-alert-eligibility';
@@ -992,11 +991,6 @@ export default async function handler(
     return res.status(405).json({ error: 'Metodo nao permitido' });
   }
 
-  if (!hasControlPedidosAccess(req.cookies)) {
-    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
-    return res.status(401).json({ error: 'Acesso nao autorizado' });
-  }
-
   const username = process.env.API_EXTERNA_USERNAME;
   const password = process.env.API_EXTERNA_PASSWORD;
   const forceRefresh = String(req.query.force || '').trim() === '1';
@@ -1413,7 +1407,9 @@ export default async function handler(
             return null;
           }
 
-          const possuiPendencia = isPedidoComPendencias(pedido, logistica);
+          const possuiPendencia = !pedidoTemDevolucao(pedido, logistica) &&
+            !isSeparacaoCancelada(pedido, logistica) &&
+            (possuiProdutosFaltandoNoConsolidado(pedido) || isPedidoComPendencias(pedido, logistica));
           if (
             !isPedidoPermitidoNoDashboard(pedido, logistica, !tipoEntregaLista && !tipoEntregaInicial) &&
             !possuiPendencia

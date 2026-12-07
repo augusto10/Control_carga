@@ -620,14 +620,7 @@ function Home() {
           .map(({ pedido }) => pedido)
           .filter((pedido) => resultadoRecente(pedido)?.embarcado)
           .map((pedido) => pedido.pedidoId))
-      ).map((item) => {
-        if (item.codigo !== 'ALERTAS_NAO_ENTREGUES') return item;
-        const pedidos = item.pedidos.filter((pedido) => {
-          const resultado = resultadoRecente(pedido);
-          return Boolean(resultado && !resultado.entregue);
-        });
-        return { ...item, pedidos, total: pedidos.length };
-      }),
+      ),
     };
     setDashboardAlertas(dadosValidados);
 

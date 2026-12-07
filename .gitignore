@@ -41,6 +41,7 @@ test-*.ts
 !tests/controle-exclusao-store.test.ts
 !tests/controle-listagem-api.test.ts
 !tests/controle-pdf-dados.test.ts
+!tests/conferencia-faturas*.test.ts
 create-test-*.js
 scripts/teste-*.ts
 scripts/test-*.js
@@ -75,3 +76,5 @@ biometric-agent/*.log
 .chrome-cdp/
 .chrome-debug/
 .edge-debug/
+.worktrees/
+/tmp/conferencia-*

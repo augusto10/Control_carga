@@ -20,6 +20,7 @@ import {
   Map,
   Tags,
   Bot,
+  Wallet,
   ScanLine
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
@@ -146,6 +147,14 @@ export function AppLayout({
         { name: 'Solicitar Materiais', href: '/materiais/solicitar', roles: ['ADMIN','GERENTE','SEPARADOR','CONFERENTE','AUDITOR','USUARIO'] },
         { name: 'Aprovar Solicitações', href: '/materiais/aprovar', roles: ['ADMIN','GERENTE'] },
         { name: 'Relatórios', href: '/materiais/relatorios', roles: ['ADMIN','GERENTE'] },
+      ]
+    },
+    {
+      name: 'Financeiro',
+      icon: Wallet,
+      roles: ['ADMIN'],
+      children: [
+        { name: 'Conferência de Faturas', href: '/relatorios/conferencia-faturas', roles: ['ADMIN'] },
       ]
     },
     { 

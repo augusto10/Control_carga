@@ -87,7 +87,6 @@ async function main() {
     const recuperadaComZeroEsquerda = await request();
     assert.equal(recuperadaComZeroEsquerda.notas[0].razaoSocial, 'Cliente encontrado na listagem');
     assert.equal(recuperadaComZeroEsquerda.notas[0]._pdfEnriquecida, true, 'a busca por número deve tolerar zeros à esquerda na listagem');
-
     notasCompletas = [];
     assert.notEqual((await request()).notas[0]._pdfEnriquecida, true, 'nota não encontrada deve permitir outra tentativa');
     falhar = true;

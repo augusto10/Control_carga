@@ -388,6 +388,11 @@ export const possuiProdutosFaltandoNoConsolidado = (pedido: Record<string, unkno
       .toUpperCase()
   );
 
+export const possuiPendenciaConfirmada = (pedido: Record<string, unknown>, logistica: Record<string, any> | null) =>
+  !pedidoTemDevolucao(pedido, logistica) &&
+  !isSeparacaoCancelada(pedido, logistica) &&
+  (possuiProdutosFaltandoNoConsolidado(pedido) || isPedidoComPendencias(pedido, logistica));
+
 const isSeparacaoCancelada = (pedido: Record<string, unknown> | null, logistica: Record<string, any> | null) => {
   const separacoes = Array.isArray(logistica?.separacoes) ? logistica.separacoes : [];
   const statusPedido = [
@@ -722,14 +727,14 @@ export async function sincronizarLogisticaSnapshot(options: {
 
       if (
         !isPedidoPermitidoNoDashboard(pedido, logistica, pedido.__origemDashboardLogistica === true) &&
-        !isPedidoComPendencias(pedido, logistica)
+        !possuiPendenciaConfirmada(pedido, logistica)
       ) return null;
 
       const statusLogistico = ((pedido.status_logistico || {}) as Record<string, unknown>) || {};
       const statusCodigoBase = deriveDashboardStatus(pedido, statusLogistico, logistica);
       if (!statusCodigoBase) return null;
 
-      const possuiPendencia = isPedidoComPendencias(pedido, logistica);
+      const possuiPendencia = possuiPendenciaConfirmada(pedido, logistica);
       const statusCodigo = statusCodigoBase;
       const produtosPendentes = possuiPendencia ? getProdutosPendentes(logistica) : [];
       const referenciaDireta = getNotaReferencia(pedido, logistica);
@@ -970,10 +975,8 @@ export async function montarDashboardPorSnapshot(
     const possuiProdutosFaltandoApi = possuiProdutosFaltandoNoConsolidado(rawPedido);
     // A flag do ERP basta para o card aparecer: se o detalhe nao trouxe itens,
     // mostramos a quantidade do consolidado em vez de esconder a pendencia.
-    const possuiPendencia = possuiProdutosFaltandoApi && (
-      snapshot.possuiPendencia === true ||
-      (ehRetirada && isPedidoComPendencias(rawPedido, snapshot.rawLogistica))
-    );
+    const possuiPendencia = possuiPendenciaConfirmada(rawPedido, snapshot.rawLogistica) &&
+      (possuiProdutosFaltandoApi || snapshot.possuiPendencia === true);
     const produtosPendentes = possuiPendencia && Array.isArray(snapshot.produtosPendentes)
       ? snapshot.produtosPendentes
       : [];

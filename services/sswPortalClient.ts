@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 
-const PORTAL_BASE_URL = 'https://sistema.ssw.inf.br';
+const PORTAL_BASE_URL = 'https://tms.ssw.inf.br';
 
 type SswPortalAccountKey = 'ACCERT' | 'EXPRESSO_GOIAS' | 'ZANUELLO';
 
