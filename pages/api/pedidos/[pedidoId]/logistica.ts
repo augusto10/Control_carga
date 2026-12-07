@@ -135,7 +135,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: 'Metodo nao permitido' });
   }
 
-  if (!hasControlPedidosAccess(req.cookies)) {
+  const sswOnly = String(req.query.sswOnly || '') === '1';
+  if (!sswOnly && !hasControlPedidosAccess(req.cookies)) {
     res.setHeader('Cache-Control', 'private, no-store, max-age=0');
     return res.status(401).json({ error: 'Acesso nao autorizado' });
   }
@@ -147,7 +148,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'pedidoId e obrigatorio' });
   }
 
-  const sswOnly = String(req.query.sswOnly || '') === '1';
   const chaveNfeInformada = pickChaveNfe(Array.isArray(req.query.chaveNfe) ? req.query.chaveNfe[0] : req.query.chaveNfe);
   const numeroNotaInformado = pickString(Array.isArray(req.query.numeroNota) ? req.query.numeroNota[0] : req.query.numeroNota);
   const transportadoraInformada = pickString(Array.isArray(req.query.transportadora) ? req.query.transportadora[0] : req.query.transportadora);

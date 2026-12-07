@@ -164,25 +164,13 @@ test('does not show an error after successful loading', async () => {
   assert.doesNotMatch(page.render(), /role="alert"/);
 });
 
-test('shared-link access works without a user session and rejects an invalid link', async () => {
-  const previous = process.env.CONTROL_PEDIDOS_SHARE_TOKEN;
-  process.env.CONTROL_PEDIDOS_SHARE_TOKEN = 'test-private-sharing-token';
-  try {
-    const page = setup([]);
-    const headers = {};
-    const request = (query, cookies = {}) => page.getServerSideProps({
-      req: { cookies }, res: { setHeader: (key, value) => { headers[key] = value; } }, query,
-    });
-    const valid = await request({ token: 'test-private-sharing-token' });
-    assert.equal(valid.redirect.destination, '/paineis/controle-pedidos');
-    assert.match(headers['Set-Cookie'], /controle_pedidos_share=test-private-sharing-token/);
-    const cookieAccess = await request({}, { controle_pedidos_share: 'test-private-sharing-token' });
-    assert.ok(cookieAccess.props);
-    assert.equal((await request({ token: 'invalid' })).notFound, true);
-    delete process.env.CONTROL_PEDIDOS_SHARE_TOKEN;
-    assert.equal((await request({})).notFound, true);
-  } finally {
-    if (previous === undefined) delete process.env.CONTROL_PEDIDOS_SHARE_TOKEN;
-    else process.env.CONTROL_PEDIDOS_SHARE_TOKEN = previous;
-  }
+test('panel opens without login or a shared token', async () => {
+  const page = setup([]);
+  const headers = {};
+  const result = await page.getServerSideProps({
+    req: { cookies: {} }, res: { setHeader: (key, value) => { headers[key] = value; } }, query: {},
+  });
+  assert.ok(result.props);
+  assert.equal(headers['Set-Cookie'], undefined);
+  assert.equal(headers['Cache-Control'], 'private, no-store, max-age=0');
 });
