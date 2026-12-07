@@ -27,7 +27,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const usuario = await prisma.usuario.findUnique({
       where: { id: usuarioId },
-      select: { id: true, ativo: true, codigoAdm: true, senhaAdm: true, biometria: true },
+      select: { id: true, nome: true, ativo: true, codigoAdm: true, senhaAdm: true, biometria: true },
     });
 
     if (!usuario || !usuario.ativo || !usuario.biometria || usuario.codigoAdm === null || !usuario.senhaAdm) {
@@ -40,8 +40,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(500).json({ success: false, message: 'Credenciais da API externa não configuradas.' });
     }
 
-    const fila = await calcularFilaSeparacao({ username, password });
-    const proximo = fila[0];
+    const pedidoIdRecebido = Number(req.body?.pedidoId);
+    let proximo: { pedidoId: number } | undefined =
+      Number.isInteger(pedidoIdRecebido) && pedidoIdRecebido > 0
+        ? { pedidoId: pedidoIdRecebido }
+        : undefined;
+
+    if (!proximo) {
+      const fila = await calcularFilaSeparacao({ username, password });
+      proximo = fila[0];
+    }
+
     if (!proximo) {
       return res.status(404).json({ success: false, message: 'Não há pedidos aguardando separação.' });
     }
@@ -101,8 +110,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         success: true,
         job: { id: job.id, type: job.type, status: job.status },
         pedido: proximo,
+        separador: { id: usuario.id, nome: usuario.nome },
       });
     } catch (erroJob) {
+      // Remove a associação se não foi possível criar o job para o pedido.
       await prisma.pedidos
         .delete({ where: { id: associacao.id } })
         .catch(() => undefined);
