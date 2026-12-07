@@ -52,12 +52,13 @@ async function main() {
     forcarFallback = true;
     assert.equal((await request()).notas[0]._pdfEnriquecida, true, 'consulta por número deve recuperar uma chave não encontrada');
     assert.equal(ultimaSerie, '2', 'a série deve vir da chave da NF-e');
-    nota.codigo = 'MANUAL-123';
+    nota.numeroNota = '113127';
+    nota.codigo = 'MANUAL-113127';
     forcarFallback = false;
     externa = null;
     notasCompletas = [{
       nota_fiscal: {
-        NUMERO_NOTA: '000123',
+        NUMERO_NOTA: '000113127',
         VALOR_TOTAL_NOTA: '2.500,75',
         PESO_TOTAL: '35,2',
         CNPJ_CPF: '12345678000199',
@@ -71,6 +72,21 @@ async function main() {
     assert.equal(recuperada.notas[0]._pdfEnriquecida, true, 'fallback da listagem deve recuperar nota quando consulta direta não encontra');
     assert.doesNotThrow(() => validarNotasPdf(recuperada.notas));
 
+    nota.numeroNota = '123';
+    nota.codigo = 'MANUAL-123';
+    notasCompletas = [{
+      nota_fiscal: {
+        NUMERO_NOTA: '000123',
+        VALOR_TOTAL_NOTA: '2.500,75',
+        PESO_TOTAL: '35,2',
+        CNPJ_CPF: '12345678000199',
+        DATA_EMISSAO: '2026-11-17',
+      },
+      pedido: { NOME_RAZAO_SOCIAL: 'Cliente encontrado na listagem' },
+    }];
+    const recuperadaComZeroEsquerda = await request();
+    assert.equal(recuperadaComZeroEsquerda.notas[0].razaoSocial, 'Cliente encontrado na listagem');
+    assert.equal(recuperadaComZeroEsquerda.notas[0]._pdfEnriquecida, true, 'a busca por número deve tolerar zeros à esquerda na listagem');
     notasCompletas = [];
     assert.notEqual((await request()).notas[0]._pdfEnriquecida, true, 'nota não encontrada deve permitir outra tentativa');
     falhar = true;

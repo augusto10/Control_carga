@@ -289,11 +289,15 @@ const ListarControlesContent: React.FC = () => {
       .then((response) => response.data as ControleComNotas)
       .catch(() => controle)
       .then((dados) => {
-        if (pdfDadosInFlightRef.current.get(controle.id) === request && dadosPdfCompletos(dados)) pdfDadosCacheRef.current.set(controle.id, dados);
+        if (pdfDadosInFlightRef.current.get(controle.id) === request && dadosPdfCompletos(dados)) {
+          pdfDadosCacheRef.current.set(controle.id, dados);
+        }
         return dados;
       })
       .finally(() => {
-        if (pdfDadosInFlightRef.current.get(controle.id) === request) pdfDadosInFlightRef.current.delete(controle.id);
+        if (pdfDadosInFlightRef.current.get(controle.id) === request) {
+          pdfDadosInFlightRef.current.delete(controle.id);
+        }
       });
 
     pdfDadosInFlightRef.current.set(controle.id, request);
@@ -1966,7 +1970,7 @@ const ListarControlesContent: React.FC = () => {
       >
         <TableContainer 
           sx={{ 
-            maxHeight: '70vh',
+            maxHeight: 'calc(100vh - 400px)',
             minHeight: '400px', // Altura mínima garantida
             overflowY: 'auto', // Garantir scroll vertical
             overflowX: 'auto', // Scroll horizontal se necessário

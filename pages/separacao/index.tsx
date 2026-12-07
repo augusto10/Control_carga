@@ -267,6 +267,10 @@ function SeparacaoContent() {
       setMensagem(
         `Pedido #${data.pedido?.pedidoId ?? ''} enviado para separação${data.separador?.nome ? ` por ${data.separador.nome}` : ''}.`
       );
+      const pedidoAssociadoId = data.pedido?.pedidoId ?? proximo?.pedidoId;
+      if (pedidoAssociadoId) {
+        setFila((atual) => atual.filter((item) => item.pedidoId !== pedidoAssociadoId));
+      }
       await carregar(true);
     } catch (error) {
       setAgenteIndisponivel(error instanceof TypeError);
