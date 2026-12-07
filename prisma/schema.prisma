@@ -60,10 +60,12 @@ model NotaFiscal {
   controleId  String?
   usuarioId   String?
   volumes     String         @default("1")
+  transportadoraDestino Transportadora?
   controle    ControleCarga? @relation(fields: [controleId], references: [id])
   usuario     Usuario?       @relation(fields: [usuarioId], references: [id])
 
   @@index([dataCriacao])
+  @@index([transportadoraDestino, controleId])
 }
 
 model Usuario {
@@ -211,6 +213,7 @@ model SswEntregaConsulta {
   entregue           Boolean  @default(false)
   sswStatus          String?
   dataEntrega        String?
+  trackingPayload     Json?
   consultadoEm       DateTime @default(now())
   proximaConsultaEm  DateTime?
   dataCriacao        DateTime @default(now())
@@ -218,6 +221,7 @@ model SswEntregaConsulta {
 
   @@index([pedidoId])
   @@index([entregue, proximaConsultaEm])
+  @@index([proximaConsultaEm])
 }
 
 model Motorista {
@@ -617,4 +621,52 @@ enum CondicaoEmbalagem {
   OTIMA
   BOA
   RUIM
+}
+
+// Conferência financeira independente dos fretes dos controles de carga.
+model FaturaFreteLote {
+  id        String   @id @default(uuid())
+  hash      String   @unique
+  filename  String
+  actorId   String
+  warnings  Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  documentos FaturaFreteDocumento[]
+}
+
+model FaturaFreteDocumento {
+  id           String   @id
+  carrier      String
+  invoice      String
+  ctrc         String
+  emissionDate DateTime? @db.Date
+  dueDate      DateTime? @db.Date
+  amountCents  Int
+  payload      Json
+  version      Int      @default(1)
+  loteId       String
+  lote         FaturaFreteLote @relation(fields: [loteId], references: [id], onDelete: Restrict)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  revisoes     FaturaFreteRevisao[]
+
+  @@unique([carrier, ctrc])
+  @@index([carrier, invoice])
+  @@index([emissionDate])
+  @@index([dueDate])
+  @@index([loteId])
+}
+
+model FaturaFreteRevisao {
+  id          String @id @default(uuid())
+  documentoId String
+  documento   FaturaFreteDocumento @relation(fields: [documentoId], references: [id], onDelete: Restrict)
+  actorId     String
+  action      String
+  justification String
+  before      Json
+  after       Json
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([documentoId, createdAt])
 }

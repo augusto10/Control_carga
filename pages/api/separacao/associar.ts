@@ -1,73 +1,50 @@
-import type { NextApiResponse } from 'next';
-import type { AuthenticatedRequest } from '@/lib/middleware/withAuth';
-import { withTotemOrAuth } from '@/lib/middleware/withTotemOrAuth';
-import automationPrisma from '@/lib/automation-prisma';
+import type { NextApiRequest, NextApiResponse } from 'next';
 import prisma from '@/lib/prisma';
+import automationPrisma from '@/lib/automation-prisma';
 import { calcularFilaSeparacao } from '@/lib/separacao-fila';
-import {
-  buscarSeparadorPorBiometria,
-  validarSeparador,
-  type SeparadorValido,
-} from '@/lib/separador-credenciais';
+import { validarTokenAgenteBiometria } from '@/lib/biometria-agent-auth';
 
 const JOB_TYPE = 'IMPRIMIR_LISTA_SEPARACAO';
 
-/**
- * Fase automação: o totem envia codigoAdm/senhaAdm e o endpoint apenas
- * enfileira um job IMPRIMIR_LISTA_SEPARACAO para o agente — quem valida
- * as credenciais e registra a separação no ERP é o próprio job.
- */
-
-async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
-    return res.status(405).json({ success: false, message: 'Método não permitido' });
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ success: false, message: 'Método não permitido.' });
+  }
+
+  if (!process.env.BIOMETRIA_AGENT_TOKEN) {
+    return res.status(500).json({ success: false, message: 'BIOMETRIA_AGENT_TOKEN não está configurado no servidor.' });
+  }
+  if (!validarTokenAgenteBiometria(req.headers.authorization)) {
+    return res.status(401).json({ success: false, message: 'Agente biométrico não autorizado.' });
+  }
+
+  const usuarioId = typeof req.body?.usuarioId === 'string' ? req.body.usuarioId : '';
+  if (!usuarioId) {
+    return res.status(400).json({ success: false, message: 'Usuário identificado não informado.' });
   }
 
   try {
-    const biometria =
-      typeof req.body?.biometria === 'string' ? req.body.biometria.trim() : '';
-    const codigoAdm = Number(req.body?.codigoAdm);
-    const senhaAdm = typeof req.body?.senhaAdm === 'string' ? req.body.senhaAdm : '';
-    const pedidoIdRecebido = Number(req.body?.pedidoId);
-    const pedidoIdValido = Number.isInteger(pedidoIdRecebido) && pedidoIdRecebido > 0;
+    const usuario = await prisma.usuario.findUnique({
+      where: { id: usuarioId },
+      select: { id: true, nome: true, ativo: true, codigoAdm: true, senhaAdm: true, biometria: true },
+    });
 
-    // Autenticação do separador: biometria primeiro (quando o leitor estiver
-    // integrado); fallback para o par codigoAdm + senhaAdm digitado no totem.
-    // As credenciais enviadas no payload do job saem sempre do Usuario
-    // resolvido — nunca do body — para o job levar as credenciais ADM dele.
-    let separador: SeparadorValido | null;
-    if (biometria) {
-      separador = await buscarSeparadorPorBiometria(biometria);
-      if (!separador) {
-        return res
-          .status(401)
-          .json({ success: false, message: 'Biometria não reconhecida. Use código e senha.' });
-      }
-    } else {
-      if (!Number.isInteger(codigoAdm) || !senhaAdm) {
-        return res.status(400).json({ success: false, message: 'Informe codigoAdm e senhaAdm.' });
-      }
-      separador = await validarSeparador(codigoAdm, senhaAdm);
-      if (!separador) {
-        return res
-          .status(401)
-          .json({ success: false, message: 'Código ADM ou senha inválidos.' });
-      }
+    if (!usuario || !usuario.ativo || !usuario.biometria || usuario.codigoAdm === null || !usuario.senhaAdm) {
+      return res.status(401).json({ success: false, message: 'Separador inativo ou sem cadastro ADM e biométrico completo.' });
     }
 
     const username = process.env.API_EXTERNA_USERNAME;
     const password = process.env.API_EXTERNA_PASSWORD;
     if (!username || !password) {
-      return res.status(500).json({ success: false, message: 'Credenciais da API externa não configuradas' });
+      return res.status(500).json({ success: false, message: 'Credenciais da API externa não configuradas.' });
     }
 
-    // A tela /separacao já mantém o próximo pedido em memória (polling de
-    // /api/separacao/fila). Quando ele chega aqui, evitamos recalcular a
-    // fila inteira (pipeline cara de dashboard/API externa) só para achar
-    // o mesmo pedidoId de novo — isso é o que deixava a modal lenta.
-    let proximo: { pedidoId: number } | undefined = pedidoIdValido
-      ? { pedidoId: pedidoIdRecebido }
-      : undefined;
+    const pedidoIdRecebido = Number(req.body?.pedidoId);
+    let proximo: { pedidoId: number } | undefined =
+      Number.isInteger(pedidoIdRecebido) && pedidoIdRecebido > 0
+        ? { pedidoId: pedidoIdRecebido }
+        : undefined;
 
     if (!proximo) {
       const fila = await calcularFilaSeparacao({ username, password });
@@ -81,7 +58,7 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
     const conflito = await prisma.pedidos.findFirst({
       where: {
         status: 'EM_SEPARACAO',
-        OR: [{ pedidoId: proximo.pedidoId }, { usuarioId: separador.id }],
+        OR: [{ pedidoId: proximo.pedidoId }, { usuarioId: usuario.id }],
       },
       select: { pedidoId: true, usuarioId: true },
     });
@@ -89,23 +66,20 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
       return res.status(409).json({
         success: false,
         message:
-          conflito.usuarioId === separador.id
+          conflito.usuarioId === usuario.id
             ? `Você já tem uma separação em andamento (pedido ${conflito.pedidoId}).`
             : 'Pedido já está em separação.',
       });
     }
 
-    // Fallback de corrida: dois totens podem passar pela checagem acima
-    // ao mesmo tempo — o índice único parcial (status EM_SEPARACAO) trava
-    // o segundo com P2002 e respondemos 409 em vez de 500.
     const associacao = await prisma.pedidos
       .create({
-        data: { pedidoId: proximo.pedidoId, usuarioId: separador.id },
+        data: { pedidoId: proximo.pedidoId, usuarioId: usuario.id },
         select: { id: true },
       })
-      .catch(async (err) => {
-        if (err?.code === 'P2002') return null;
-        throw err;
+      .catch(async (error) => {
+        if (error?.code === 'P2002') return null;
+        throw error;
       });
     if (!associacao) {
       return res.status(409).json({
@@ -120,8 +94,8 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
           type: JOB_TYPE,
           payload: {
             pedidoId: proximo.pedidoId,
-            admCodigoSeparador: separador.codigoAdm,
-            admSenhaSeparador: separador.senhaAdm,
+            admCodigoSeparador: usuario.codigoAdm,
+            admSenhaSeparador: usuario.senhaAdm,
           },
         },
         select: { id: true, type: true, status: true },
@@ -136,20 +110,18 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
         success: true,
         job: { id: job.id, type: job.type, status: job.status },
         pedido: proximo,
-        separador: { id: separador.id, nome: separador.nome },
+        separador: { id: usuario.id, nome: usuario.nome },
       });
     } catch (erroJob) {
-      // Job não criado: remove o Pedidos para o item não ficar preso
-      // como EM_SEPARACAO (fora da fila) sem job associado.
+      // Remove a associação se não foi possível criar o job para o pedido.
       await prisma.pedidos
         .delete({ where: { id: associacao.id } })
         .catch(() => undefined);
       throw erroJob;
     }
   } catch (error: unknown) {
+    console.error('Erro ao associar pedido por biometria:', error);
     const message = error instanceof Error ? error.message : 'Erro interno do servidor';
     return res.status(500).json({ success: false, message });
   }
 }
-
-export default withTotemOrAuth(handler);

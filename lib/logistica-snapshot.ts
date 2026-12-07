@@ -7,6 +7,7 @@ import { getLabelProductAdmById, getLabelProductBrandById } from '@/lib/label-pr
 import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { apiExternaService } from '@/services/api-externa';
+import { isPedidoElegivelPorDataDoAlerta } from '@/lib/dashboard-alert-eligibility';
 
 const STATUS_ORDER = [
   'PEDIDO_NOVO',
@@ -387,6 +388,11 @@ export const possuiProdutosFaltandoNoConsolidado = (pedido: Record<string, unkno
       .toUpperCase()
   );
 
+export const possuiPendenciaConfirmada = (pedido: Record<string, unknown>, logistica: Record<string, any> | null) =>
+  !pedidoTemDevolucao(pedido, logistica) &&
+  !isSeparacaoCancelada(pedido, logistica) &&
+  (possuiProdutosFaltandoNoConsolidado(pedido) || isPedidoComPendencias(pedido, logistica));
+
 const isSeparacaoCancelada = (pedido: Record<string, unknown> | null, logistica: Record<string, any> | null) => {
   const separacoes = Array.isArray(logistica?.separacoes) ? logistica.separacoes : [];
   const statusPedido = [
@@ -456,26 +462,7 @@ export const isPedidoComPendencias = (pedido: Record<string, unknown>, logistica
 
 const isPedidoParaAlerta = (dataHoraRecebimento: Date | null, pedido: Record<string, unknown> | null, logistica: Record<string, any> | null) => {
   if (isSeparacaoCancelada(pedido, logistica)) return false;
-  if (!dataHoraRecebimento) return true;
-
-  const partes = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date()).reduce<Record<string, string>>((resultado, parte) => {
-    resultado[parte.type] = parte.value;
-    return resultado;
-  }, {});
-  const hojeSaoPaulo = `${partes.year}-${partes.month}-${partes.day}`;
-  const pedidoPartes = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(dataHoraRecebimento).reduce<Record<string, string>>((resultado, parte) => {
-    resultado[parte.type] = parte.value;
-    return resultado;
-  }, {});
-  const dataPedido = `${pedidoPartes.year}-${pedidoPartes.month}-${pedidoPartes.day}`;
-  if (dataPedido < hojeSaoPaulo) return true;
-  if (dataPedido > hojeSaoPaulo) return false;
-  return false;
+  return isPedidoElegivelPorDataDoAlerta(dataHoraRecebimento);
 };
 
 const deriveAlertaStatus = (
@@ -740,14 +727,14 @@ export async function sincronizarLogisticaSnapshot(options: {
 
       if (
         !isPedidoPermitidoNoDashboard(pedido, logistica, pedido.__origemDashboardLogistica === true) &&
-        !isPedidoComPendencias(pedido, logistica)
+        !possuiPendenciaConfirmada(pedido, logistica)
       ) return null;
 
       const statusLogistico = ((pedido.status_logistico || {}) as Record<string, unknown>) || {};
       const statusCodigoBase = deriveDashboardStatus(pedido, statusLogistico, logistica);
       if (!statusCodigoBase) return null;
 
-      const possuiPendencia = isPedidoComPendencias(pedido, logistica);
+      const possuiPendencia = possuiPendenciaConfirmada(pedido, logistica);
       const statusCodigo = statusCodigoBase;
       const produtosPendentes = possuiPendencia ? getProdutosPendentes(logistica) : [];
       const referenciaDireta = getNotaReferencia(pedido, logistica);
@@ -988,10 +975,8 @@ export async function montarDashboardPorSnapshot(
     const possuiProdutosFaltandoApi = possuiProdutosFaltandoNoConsolidado(rawPedido);
     // A flag do ERP basta para o card aparecer: se o detalhe nao trouxe itens,
     // mostramos a quantidade do consolidado em vez de esconder a pendencia.
-    const possuiPendencia = possuiProdutosFaltandoApi && (
-      snapshot.possuiPendencia === true ||
-      (ehRetirada && isPedidoComPendencias(rawPedido, snapshot.rawLogistica))
-    );
+    const possuiPendencia = possuiPendenciaConfirmada(rawPedido, snapshot.rawLogistica) &&
+      (possuiProdutosFaltandoApi || snapshot.possuiPendencia === true);
     const produtosPendentes = possuiPendencia && Array.isArray(snapshot.produtosPendentes)
       ? snapshot.produtosPendentes
       : [];
