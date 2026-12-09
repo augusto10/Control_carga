@@ -198,6 +198,15 @@ export function mapSantriProductToEtiqueta(payload: unknown, produtoId: string):
   const analysis = analyzeBarcode(codigoBarras);
   const closedBox = readClosedBoxData(raw, source);
   const resolvedProdutoId = readString(source, ['id', 'produto_id', 'produtoId', 'PRODUTO_ID']) || produtoId;
+  // Endereço de retirada: primeira referência ativa (o endpoint já ordena por
+  // ORDEM_ID NULLS LAST e filtra por empresa_id quando informado).
+  const enderecos = raw.enderecos_estoque ?? raw.enderecosEstoque;
+  const primeiroEndereco = Array.isArray(enderecos) && enderecos.length
+    ? enderecos[0] as Record<string, unknown>
+    : null;
+  const enderecoEstoque = primeiroEndereco
+    ? readString(primeiroEndereco, ['NOME', 'nome', 'REFERENCIA_NOME'])
+    : null;
   const stock = companyRecord(raw, '1');
   const quantidadeEstoque = readNumber(
     stock.ESTOQUE_FISICO ??
@@ -226,6 +235,7 @@ export function mapSantriProductToEtiqueta(payload: unknown, produtoId: string):
     codigoBarrasCaixaFechada: closedBox.barcode,
     quantidadeCaixaFechada: closedBox.quantity,
     quantidadeEstoque,
+    enderecoEstoque,
   };
 }
 

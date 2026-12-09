@@ -22,6 +22,7 @@ export interface ProdutoEtiqueta {
   codigoBarrasCaixaFechada: string | null;
   quantidadeCaixaFechada: number | null;
   quantidadeEstoque: number | null;
+  enderecoEstoque: string | null;
 }
 
 export interface ProdutosPorMarcaResponse {

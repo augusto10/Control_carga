@@ -20,6 +20,12 @@ export type ItemBipagem = {
   // Código de barras da caixa fechada (catálogo), exibido na modal de bipagem.
   codigoBarrasCaixaFechada?: string | null;
   quantidadeCaixaFechada?: number | null;
+  // Endereço de retirada do produto: referência de estoque fina
+  // (PRODUTOS_REFERENCIAS_ESTOQUES -> REFERENCIAS_ESTOQUES.NOME, ex.:
+  // "R18 B-P3-N3") obtida via enriquecimento do catálogo
+  // (/api/etiquetas/produto/{id} -> enderecos_estoque do /completo).
+  // Produto sem referência ativa fica null e o card não exibe endereço.
+  enderecoEstoque?: string | null;
   nome: string;
   quantidadePedida: number;
   // Quantidade efetivamente separada (ERP QUANTIDADE_BAIXADA). Na conferência,
@@ -30,6 +36,8 @@ export type ItemBipagem = {
 
 export type ResumoPedidoBipagem = {
   pedidoId: number;
+  // SEPARACAO_ID da separação vigente (ERP separacoes[].SEPARACAO_ID).
+  separacaoId?: number | null;
   clienteNome: string | null;
   nomeFantasia: string | null;
   localNome: string | null;
