@@ -997,7 +997,8 @@ class APIExternaService {
     pedidoId: number | string,
     username: string,
     password: string,
-    timeoutMs = API_EXTERNA_TIMEOUT_MS
+    timeoutMs = API_EXTERNA_TIMEOUT_MS,
+    escopo?: string
   ): Promise<PedidoLogisticaExterna | null> {
     try {
       const authenticated = await this.ensureAuthenticated(username, password);
@@ -1006,7 +1007,7 @@ class APIExternaService {
         return null;
       }
 
-      const url = `/api/v1/pedidos/${pedidoId}/logistica`;
+      const url = `/api/v1/pedidos/${pedidoId}/logistica${escopo ? `?escopo=${encodeURIComponent(escopo)}` : ''}`;
       console.log('[API Externa] Buscando logística do pedido:', url);
 
       const response = await this.apiInstance.get<PedidoLogisticaExterna>(url, {

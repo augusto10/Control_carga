@@ -16,18 +16,37 @@ import prisma from '@/lib/prisma';
  *   - EM_SEPARACAO (CONCLUIR_SEPARACAO): a separação física já aconteceu —
  *     o pedido não pode voltar à fila; apenas liberamos o `jobId` para que
  *     o separador possa tentar concluir de novo pela central.
+ *
+ * `pedidoId` é fallback para quando `Pedidos.jobId` ficou apontando para
+ * outro job (ex.: dois cliques em "concluir" criam dois jobs; o agente
+ * executa o mais antigo, mas o campo guarda o mais novo).
  */
 export async function sincronizarPedidoDoJob(
   jobId: string,
   sucesso: boolean,
-  falhaStatus: 'FALHA_AUTOMACAO' | 'EM_SEPARACAO' = 'FALHA_AUTOMACAO'
+  falhaStatus: 'FALHA_AUTOMACAO' | 'EM_SEPARACAO' = 'FALHA_AUTOMACAO',
+  pedidoId?: number
 ): Promise<void> {
   try {
-    const ativa = await prisma.pedidos.findFirst({
+    let ativa = await prisma.pedidos.findFirst({
       where: { jobId, status: 'EM_SEPARACAO' },
       select: { id: true },
     });
-    if (!ativa) return;
+
+    if (!ativa && Number.isInteger(pedidoId)) {
+      ativa = await prisma.pedidos.findFirst({
+        where: { pedidoId, status: 'EM_SEPARACAO' },
+        select: { id: true },
+      });
+    }
+
+    if (!ativa) {
+      console.warn(
+        `Sincronização do job ${jobId}: nenhum Pedidos EM_SEPARACAO encontrado` +
+          ` (pedidoId=${pedidoId ?? 'desconhecido'}).`
+      );
+      return;
+    }
 
     await prisma.pedidos.update({
       where: { id: ativa.id },
