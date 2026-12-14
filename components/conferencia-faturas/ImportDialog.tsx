@@ -4,10 +4,7 @@ import { auditRequest, currency } from '@/lib/conferencia-faturas/client';
 import { CARRIERS, CARRIER_LABELS } from '@/lib/conferencia-faturas/types';
 import { singleLineTableSx } from './table-styles';
 import HorizontalTableScroll from './HorizontalTableScroll';
-type SantriSyncPlan = { groups: string[][]; withoutReferences: number; overLimit: number; unverifiable: number; conflictsExcluded: number };
-type SantriSyncPlans = { onlyNew: SantriSyncPlan; replace: SantriSyncPlan };
-const emptySantriSyncPlan: SantriSyncPlan = { groups: [], withoutReferences: 0, overLimit: 0, unverifiable: 0, conflictsExcluded: 0 };
-export default function ImportDialog({ open, onClose, onImported }: { open: boolean; onClose: () => void; onImported: (range: { start?: string; end?: string }, santriSync: SantriSyncPlan) => void }) {
+export default function ImportDialog({ open, onClose, onImported }: { open: boolean; onClose: () => void; onImported: (range: { start?: string; end?: string }, queued: number) => void }) {
   const [files, setFiles] = useState<File[]>([]), [carrier, setCarrier] = useState(''), [invoice, setInvoice] = useState('');
   const [preview, setPreview] = useState<any>(null), [content, setContent] = useState<{ filename: string; content: string }[]>([]), [replace, setReplace] = useState(false), [onlyNew, setOnlyNew] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState('');
   function resetPreview() { setPreview(null); setReplace(false); setOnlyNew(true); setError(''); }
@@ -35,8 +32,8 @@ export default function ImportDialog({ open, onClose, onImported }: { open: bool
       const request = content.length === 1
         ? { ...content[0], ...(carrier ? { carrier } : {}), ...(invoice.trim() ? { invoice: invoice.trim() } : {}) }
         : { files: content };
-      const result = await auditRequest<{ santriSync?: SantriSyncPlans }>('/importar', { ...request, confirm: true, replace, onlyNew, expectedVersions: preview.versions });
-      onImported(preview.range || {}, result.santriSync?.[onlyNew ? 'onlyNew' : 'replace'] || emptySantriSyncPlan); setPreview(null); setFiles([]); setContent([]);
+      const result = await auditRequest<{ queued: number }>('/importar', { ...request, confirm: true, replace, onlyNew, expectedVersions: preview.versions });
+      onImported(preview.range || {}, result.queued); setPreview(null); setFiles([]); setContent([]);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   return <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="md">
@@ -54,7 +51,7 @@ export default function ImportDialog({ open, onClose, onImported }: { open: bool
         <Alert severity={!onlyNew && preview.conflicts.length ? 'error' : 'info'}>{files.length > 1 ? `${files.length} arquivos • ` : ''}{preview.summary.count} documentos • {currency(preview.summary.chargedCents)}. {onlyNew ? `Novos: ${preview.newCount}; já cadastrados e ignorados: ${preview.skippedCount}.` : `Novos: ${preview.newCount}; alterados: ${preview.changed.length}; sem alteração: ${preview.unchanged.length}.`}{preview.alreadyImported && ' Este arquivo já foi importado; a confirmação não duplicará documentos.'}</Alert>
         {files.length > 1 && <Typography variant="caption" color="text.secondary">{preview.filenames.join(' • ')}</Typography>}
         <FormControlLabel control={<Checkbox checked={onlyNew} onChange={e => { setOnlyNew(e.target.checked); setReplace(false); }} />} label="Salvar somente novos; ignorar documentos já cadastrados" />
-        {onlyNew && preview.newCount === 0 && <Alert severity="info">Nenhum documento novo para salvar. Nada será alterado no banco.</Alert>}
+        {onlyNew && preview.newCount === 0 && <Alert severity="info">Nenhum documento novo para salvar. As notas pendentes serao encaminhadas para consulta automatica.</Alert>}
         {preview.warnings.map((w: string, i: number) => <Alert key={i} severity="warning">{w}</Alert>)}
         {onlyNew && preview.conflicts.length > 0
           ? <Alert severity="warning">{preview.conflicts.length} documentos já estão associados a outra fatura e serão ignorados. {preview.conflicts.slice(0, 3).join(' ')}{preview.conflicts.length > 3 ? ' …' : ''}</Alert>
@@ -63,6 +60,6 @@ export default function ImportDialog({ open, onClose, onImported }: { open: bool
         {!onlyNew && !!preview.changed.length && <FormControlLabel control={<Checkbox checked={replace} onChange={e => setReplace(e.target.checked)} />} label="Atualizar os documentos alterados e preservar as versões anteriores no histórico" />}
       </>}
     </Stack></DialogContent>
-    <DialogActions><Button onClick={onClose} disabled={busy}>Fechar</Button><Button onClick={inspect} disabled={!files.length || busy}>Conferir arquivo(s)</Button><Button variant="contained" onClick={confirm} disabled={!preview || busy || preview.alreadyImported || (onlyNew ? preview.newCount === 0 : preview.conflicts.length > 0 || (preview.changed.length > 0 && !replace))}>Confirmar importação</Button></DialogActions>
+    <DialogActions><Button onClick={onClose} disabled={busy}>Fechar</Button><Button onClick={inspect} disabled={!files.length || busy}>Conferir arquivo(s)</Button><Button variant="contained" onClick={confirm} disabled={!preview || busy || (!onlyNew && !preview.alreadyImported && (preview.conflicts.length > 0 || (preview.changed.length > 0 && !replace)))}>Confirmar e buscar notas</Button></DialogActions>
   </Dialog>;
 }

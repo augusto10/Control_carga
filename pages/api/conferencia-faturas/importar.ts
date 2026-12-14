@@ -12,7 +12,7 @@ function createSantriSyncPlan(preview: ReturnType<typeof parseWorkbook>, inspect
       noteCount: onlyNew ? inspection.syncDocumentNotes[document.id] : document.refs.length,
       identifiableNoteCount: onlyNew
         ? inspection.syncDocumentIdentifiableNotes[document.id]
-        : document.refs.filter(isSantriNoteIdentifiable).length,
+        : document.refs.filter(ref => isSantriNoteIdentifiable(ref) || !!(ref.date || document.emissionDate)).length,
     }))),
     conflictsExcluded: preview.documents.length - syncableDocuments.length,
   };
@@ -37,7 +37,7 @@ export default adminEndpoint(async (req, res) => {
   if (body.confirm) {
     const inspection = await inspectImport(preview);
     const result = await commitImport(preview, req.actorId, body.replace, body.expectedVersions, body.onlyNew);
-    return res.json({ data: { ...result, santriSync: createSantriSyncPlan(preview, inspection, body.onlyNew) } });
+    return res.json({ data: { ...result } });
   }
   const dates = preview.documents.flatMap(d => d.emissionDate ? [d.emissionDate] : []).sort();
   const inspection = await inspectImport(preview);

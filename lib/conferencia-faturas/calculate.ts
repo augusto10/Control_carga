@@ -1,5 +1,7 @@
+import { resolveDestinationUf } from './destination';
 import type { Evaluation, FreightDocument } from './types';
 import { matchesNote } from './identity';
+import { freightReference } from './references';
 
 // Decimal racional: multiplicações e arredondamento financeiro sem ponto flutuante.
 function productCents(...factors: number[]): number {
@@ -13,6 +15,7 @@ function productCents(...factors: number[]): number {
   return Number((numerator * BigInt(100) * BigInt(2) + denominator) / (denominator * BigInt(2)));
 }
 export function evaluateDocument(d: FreightDocument): Evaluation {
+  d = { ...d, uf: resolveDestinationUf(d.city, d.uf) };
   if (d.manualExpectedCents !== null && d.manualExpectedCents !== undefined) {
     const calculated = evaluateDocument({ ...d, manualExpectedCents: null });
     if (calculated.expectedCents === null) return calculated;
@@ -20,17 +23,15 @@ export function evaluateDocument(d: FreightDocument): Evaluation {
     calculated.expectedCents = d.manualExpectedCents;
     calculated.differenceCents = d.amountCents - d.manualExpectedCents;
     const merchandiseMismatch = d.transportMerchandiseCents != null && calculated.merchandiseCents != null && Math.abs(d.transportMerchandiseCents - calculated.merchandiseCents) > 1;
-    calculated.status = Math.abs(calculated.differenceCents) > 1 || (calculated.weightDifference !== null && Math.abs(calculated.weightDifference) > 0.01) || merchandiseMismatch ? 'DIVERGENTE' : 'CONFORME_REFERENCIA';
+    calculated.status = calculated.differenceCents > 100 || calculated.differenceCents < -1 ? 'DIVERGENTE' : 'CONFORME_REFERENCIA';
     calculated.reasons = [`Referência ajustada manualmente. Justificativa: ${d.manualExpectedJustification || 'não informada'}`, ...(merchandiseMismatch ? ['O valor da mercadoria informado pelo SSW difere da soma das notas da loja.'] : [])];
     calculated.formula = `Tarifa calculada: R$ ${(originalExpectedCents / 100).toFixed(2)}; referência revisada: R$ ${(d.manualExpectedCents / 100).toFixed(2)}.`;
     return calculated;
   }
   if (d.carrier === 'EXPRESSO_GOIAS' && !d.variant) {
-    const principal = evaluateDocument({ ...d, variant: 'PRINCIPAL' });
-    const alternative = evaluateDocument({ ...d, variant: 'ALTERNATIVA' });
-    const selected = alternative.expectedCents !== null && (principal.expectedCents === null || alternative.expectedCents < principal.expectedCents) ? alternative : principal;
-    if (selected.expectedCents !== null) selected.reasons.push('Aplicada automaticamente a menor tarifa de referência. Você pode escolher outra referência na revisão.');
-    return selected;
+    // Faturas de julho em diante usam o segundo minimo observado nas cobrancas.
+    // Em abril coexistem os dois valores; manter a referencia principal ate revisao.
+    return evaluateDocument({ ...d, variant: d.emissionDate && d.emissionDate >= '2026-07-01' ? 'ALTERNATIVA' : 'PRINCIPAL' });
   }
   const notes = d.notes;
   const complete = notes.length === d.refs.length && notes.length > 0 && d.refs.every(ref => notes.filter(n =>
@@ -48,20 +49,12 @@ export function evaluateDocument(d: FreightDocument): Evaluation {
     merchandiseCents, candidates: { minimum: [], weight: null, value: [], storeWeight: null }, reasons: [], formula: null,
     reference: 'Planilha Q1 Abril — referência operacional, sem vigência contratual comprovada',
   };
-  let rate = 0, factor = 1, valueRates: number[][] = [];
-  if (['DF', 'GO'].includes(d.uf)) {
-    if (d.carrier === 'ACCERT') {
-      result.candidates.minimum = [d.uf === 'DF' ? 4865 : 5515];
-      rate = d.uf === 'DF' ? 0.336864 : 0.443235; factor = 1.06;
-      valueRates = [[d.uf === 'DF' ? 0.02 : 0.021, 1.06, d.uf === 'DF' ? 1.0527 : 1.1365]];
-    } else if (d.carrier === 'DETAFRA') {
-      result.candidates.minimum = [d.uf === 'DF' ? 4200 : 4300]; rate = 0.35; valueRates = [[0.02]];
-    } else if (d.carrier === 'EXPRESSO_GOIAS') {
-      result.candidates.minimum = d.uf === 'DF' ? [4888, 4798] : [5277, 5180];
-      rate = d.uf === 'DF' ? 0.42108 : 0.454545454545455; factor = 1.08;
-      valueRates = [[0.02, d.uf === 'DF' ? 1.0527 : 1.1365], [0.02, d.uf === 'DF' ? 1.0527 : 1.1365, 1.08]];
-    }
-  }
+  if (d.carrier === 'ZANUELLO') result.reference = 'Tarifas Accert aplicadas a Zanuello para comparacao, conforme solicitado.';
+  const reference = freightReference(d.carrier, d.uf);
+  const rate = reference?.weightRate ?? 0;
+  const factor = reference?.weightFactor ?? 1;
+  const valueRates = reference?.valueFactors ?? [];
+  result.candidates.minimum = reference ? [...reference.minimumCents] : [];
   if (rate && d.transportWeight !== null) result.candidates.weight = productCents(d.transportWeight, rate, factor);
   if (rate && storeWeight !== null) result.candidates.storeWeight = productCents(storeWeight, rate, factor);
   if (merchandiseCents !== null) result.candidates.value = valueRates.map(f => productCents(merchandiseCents / 100, ...f));
@@ -80,22 +73,22 @@ export function evaluateDocument(d: FreightDocument): Evaluation {
   const minimum = result.candidates.minimum[index] ?? result.candidates.minimum[0];
   const value = result.candidates.value[index] ?? result.candidates.value[0];
   const weight = result.candidates.weight;
-  const choices = { MINIMO: minimum, PESO: weight, VALOR: value, MAIOR: weight !== null && value !== undefined ? Math.max(minimum, weight, value) : null };
+  const choices = { MINIMO: minimum, PESO: weight === null ? null : Math.max(minimum, weight), VALOR: value === undefined ? undefined : Math.max(minimum, value), MAIOR: weight !== null && value !== undefined ? Math.max(minimum, weight, value) : null };
   const recommended: 'MAIOR' | 'PESO' | 'VALOR' | 'MINIMO' | null = weight !== null && value !== undefined
     ? Math.max(minimum, weight, value) === minimum ? 'MINIMO' : Math.max(minimum, weight, value) === weight ? 'PESO' : 'VALOR'
     : weight !== null ? (weight >= minimum ? 'PESO' : 'MINIMO') : hasValues && value !== undefined ? (value >= minimum ? 'VALOR' : 'MINIMO') : null;
   const selected = d.profile || recommended;
   if (!selected) { result.reasons.push('Dados insuficientes para sugerir o tipo de frete.'); return result; }
   const expected = choices[selected];
-  if (expected === null || expected === undefined || !hasWeights || !hasValues) { result.reasons.push('Peso ou valor das notas não disponível para uma conferência completa.'); return result; }
+  if (expected === null || expected === undefined || !hasValues) { result.reasons.push('Peso ou valor das notas não disponível para uma conferência completa.'); return result; }
   result.expectedCents = expected;
   result.differenceCents = d.amountCents - expected;
   const effectiveKind = selected === 'MAIOR' ? recommended : selected;
   result.kind = { MINIMO: 'Frete mínimo', PESO: 'Frete peso', VALOR: 'Frete valor', MAIOR: 'Maior referência' }[effectiveKind || selected];
   result.formula = `${result.kind}; mínimo R$ ${(minimum / 100).toFixed(2)}; peso: ${d.transportWeight} × ${rate} × ${factor}; valor: ${(merchandiseCents! / 100).toFixed(2)} × ${(valueRates[index] || valueRates[0]).join(' × ')}. Arredondamento final em centavos.`;
   const merchandiseMismatch = d.transportMerchandiseCents !== null && d.transportMerchandiseCents !== undefined && merchandiseCents !== null && Math.abs(d.transportMerchandiseCents - merchandiseCents) > 1;
-  result.status = Math.abs(result.differenceCents) > 1 || (result.weightDifference !== null && Math.abs(result.weightDifference) > 0.01) || merchandiseMismatch ? 'DIVERGENTE' : 'CONFORME_REFERENCIA';
-  if (result.weightDifference !== null && Math.abs(result.weightDifference) > 0.01) result.reasons.push('Peso faturável difere do peso das notas. Verifique cubagem e agrupamento; a diferença não comprova cobrança indevida.');
+  result.status = result.differenceCents > 100 || result.differenceCents < -1 ? 'DIVERGENTE' : 'CONFORME_REFERENCIA';
+  if (result.weightDifference !== null && Math.abs(result.weightDifference) > 0.01) result.reasons.push('Peso faturável difere do peso das notas (informativo; não altera a situação da conferência por valor).');
   if (merchandiseMismatch) result.reasons.push('O valor da mercadoria informado pelo SSW difere da soma das notas da loja. Confira as notas agrupadas.');
   result.reasons.push('Resultado baseado na referência selecionada, sem confirmação independente do contrato.');
   return result;

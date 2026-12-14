@@ -5,7 +5,7 @@ export const SANTRI_SYNC_MAX_DOCUMENTS = 4;
 export const SANTRI_SYNC_MAX_NOTES = 12;
 
 export function isSantriNoteIdentifiable(ref: NoteRef) {
-  return /^\d{44}$/.test(ref.key || '') || !!ref.series && !!ref.issuer;
+  return /^\d{1,12}$/.test(ref.number);
 }
 
 export function groupSantriSyncDocuments(documents: { id: string; noteCount: number; identifiableNoteCount: number }[]) {
@@ -57,10 +57,19 @@ export function normalizeSantriNote(raw: Record<string, any>): NoteSnapshot {
   const br = rawDate.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
   return { number: clean(pick(row, ['numero', 'NUMERO_NOTA', 'NUMERO', 'numero_nota'])).replace(/^0+(?=\d)/, ''),
     series: clean(pick(row, ['serie', 'SERIE', 'SERIE_NOTA'])) || (key ? String(Number(key.slice(22, 25))) : null),
-    issuer: clean(row.emitente?.cnpj || row.EMITENTE?.CNPJ || pick(row, ['CNPJ_EMITENTE', 'CNPJ_CPF', 'cnpjEmitente'])) || key?.slice(6, 20) || null, key,
+    issuer: clean(row.emitente?.cnpj || row.EMITENTE?.CNPJ || pick(row, ['CNPJ_EMITENTE', 'cnpjEmitente'])) || key?.slice(6, 20) || null, key,
     date: br ? `${br[3]}-${br[2]}-${br[1]}` : /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : null,
     weight: numeric(pick(row, ['peso', 'pesoTotal', 'TOTAL_PESO', 'PESO_TOTAL', 'PESO_BRUTO', 'PESO'])), valueCents: total === null ? null : Math.round(total * 100), source: 'santri', consultedAt: new Date().toISOString() };
 }
 export function matchSantriNote(ref: NoteRef, note: NoteSnapshot): boolean {
   return matchesNote(ref, note);
+}
+
+export function selectFreightNote(ref: NoteRef, notes: NoteSnapshot[]) {
+  const clean = (v: string) => v.replace(/^0+(?=\d)/, '');
+  const matches = notes.filter(n => clean(n.number) === clean(ref.number)
+    && (!ref.key || ref.key === n.key)
+    && (!ref.series || clean(ref.series) === clean(n.series || ''))
+    && (!ref.issuer || ref.issuer === n.issuer));
+  return { note: matches.length === 1 ? matches[0] : null, ambiguous: matches.length > 1 };
 }

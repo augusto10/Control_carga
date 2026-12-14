@@ -11,6 +11,7 @@ export interface Evaluation {
   reasons: string[]; formula: string | null; reference: string;
 }
 export interface FreightDocument {
+  noteJob?: import('./note-job').NoteJob;
   id: string; carrier: Carrier; invoice: string; ctrc: string; cte: string;
   emissionDate: string | null; dueDate: string | null; city: string; uf: string;
   amountCents: number; transportWeight: number | null; realWeight: number | null; transportMerchandiseCents: number | null;

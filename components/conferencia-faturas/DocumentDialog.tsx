@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import CancelIcon from '@mui/icons-material/Cancel';
+import FreightStatus from './FreightStatus';
+
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Grid, LinearProgress, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { auditRequest, currency, dateLabel } from '@/lib/conferencia-faturas/client';
 import { CARRIER_LABELS, STATUS_LABELS } from '@/lib/conferencia-faturas/types';
@@ -38,7 +38,8 @@ export default function DocumentDialog({ id, document: listedDocument, onClose, 
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   async function sync() { if (!doc) return; setBusy(true); setError(''); try { await auditRequest('/sincronizar', { ids: [doc.id] }); await refresh(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }
-  const e = doc?.evaluation;
+  const previewAmount = manualExpected.trim() && /^\d+(?:[,.]\d{1,2})?$/.test(manualExpected.trim()) ? Math.round(Number(manualExpected.replace(',', '.')) * 100) : null;
+  const e = doc ? evaluateDocument({ ...doc, uf, city, profile: (profile || null) as Profile | null, variant: (variant || null) as FreightDocument['variant'], manualExpectedCents: previewAmount, manualExpectedJustification: justification }) : undefined;
   const tariffOptions = doc?.carrier === 'EXPRESSO_GOIAS' ? (['PRINCIPAL', 'ALTERNATIVA'] as const).map(v => ({ variant: v, evaluation: evaluateDocument({ ...doc, profile: (profile || null) as Profile | null, variant: v, uf, city }) })) : [];
   function editRef(index: number, field: 'number' | 'series' | 'issuer' | 'key', value: string) {
     const digits = value.replace(/\D/g, '');
@@ -49,7 +50,8 @@ export default function DocumentDialog({ id, document: listedDocument, onClose, 
     <DialogContent sx={{ px: { xs: 2, md: 3 }, pb: 3 }}><Stack spacing={2.5} sx={{ pt: 1, '& button:focus-visible, & input:focus-visible, & [role="region"]:focus-visible': { outline: '3px solid #2563eb', outlineOffset: 2 } }}>
       {busy && <LinearProgress aria-label="Carregando documento" />}{error && <Alert severity="error">{error}</Alert>}
       {doc && e && <>
-        <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center"><Chip label={CARRIER_LABELS[doc.carrier]} />{e.status === 'CONFORME_REFERENCIA' ? <CheckCircleIcon color="success" titleAccess="Conforme" /> : e.status === 'DIVERGENTE' ? <CancelIcon color="error" titleAccess="Divergente" /> : <Chip label={STATUS_LABELS[e.status]} color="warning" />}</Stack>
+        <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center"><Chip label={CARRIER_LABELS[doc.carrier]} /><FreightStatus status={e.status} differenceCents={e.differenceCents} /></Stack>
+        {doc.noteJob && doc.noteJob.status !== 'done' && <Alert severity={doc.noteJob.status === 'blocked' ? 'warning' : 'info'}>{doc.noteJob.status === 'blocked' ? doc.noteJob.message : 'Busca automatica das notas em processamento. Pode fechar esta tela; o resultado sera salvo no banco.'}</Alert>}
         <Stack direction="row" gap={1.5} flexWrap="wrap" sx={{ color: 'text.secondary', fontSize: 13 }}><span>Destino: {doc.city}/{doc.uf || 'UF ausente'}</span><span>Emissão: {dateLabel(doc.emissionDate)}</span><span>Vencimento: {dateLabel(doc.dueDate)}</span><span>CT-e: {doc.cte || 'não informado'}</span></Stack>
         <Grid container spacing={1.5}>{[['Cobrado', currency(doc.amountCents)], ['Referência', currency(e.expectedCents)], ['Diferença', currency(e.differenceCents)], ['Peso SSW / loja', `${doc.transportWeight ?? '—'} / ${e.storeWeight ?? '—'} kg`]].map(([label, value], index) => <Grid item xs={6} md={3} key={label}><Box sx={{ p: { xs: 1.5, sm: 2 }, height: '100%', bgcolor: index === 2 && e.status === 'DIVERGENTE' ? '#fff4f2' : '#f4f7fa', border: '1px solid', borderColor: index === 2 && e.status === 'DIVERGENTE' ? '#f3d3ce' : '#e2eaf0', borderRadius: 2 }}><Typography variant="caption" color="text.secondary" fontWeight={600}>{label}</Typography><Typography variant="h6" fontWeight={750} sx={{ mt: 0.5, color: index === 2 && e.status === 'DIVERGENTE' ? 'error.main' : '#173453', fontVariantNumeric: 'tabular-nums' }}>{value}</Typography></Box></Grid>)}</Grid>
         {e.reasons.map((reason, i) => <Alert key={i} severity={e.status === 'DIVERGENTE' ? 'warning' : 'info'}>{reason}</Alert>)}
@@ -60,7 +62,6 @@ export default function DocumentDialog({ id, document: listedDocument, onClose, 
         <Typography variant="body2">Frete peso usando o peso das notas: {currency(e.candidates.storeWeight)}. Valor das mercadorias nas notas: {currency(e.merchandiseCents)}.</Typography>
         <Typography variant="body2">Mercadoria informada no SSW: {currency(doc.transportMerchandiseCents)}. Tipo importado: {doc.historicalKind || 'não informado'}.</Typography>
         {e.formula && <Typography variant="body2">{e.formula}</Typography>}
-        <Typography variant="caption" color="text.secondary">{e.reference}</Typography>
         {!!Object.keys(doc.extras).length && <Alert severity="warning">Adicionais informados: {Object.entries(doc.extras).map(([name, value]) => `${name}: ${currency(value)}`).join('; ')}.</Alert>}
         <Divider />
         <Typography component="h2" variant="subtitle1" fontWeight={700} color="#173453">Notas do CT-e</Typography>
@@ -75,7 +76,7 @@ export default function DocumentDialog({ id, document: listedDocument, onClose, 
           <Grid item xs={12} sm={2}><TextField fullWidth label="UF" value={uf} error={!uf} helperText={!uf ? 'Informe a UF para comparar' : undefined} onChange={event => setUf(event.target.value.toUpperCase())} inputProps={{ maxLength: 2 }} /></Grid>
         </Grid>
         {doc.carrier === 'EXPRESSO_GOIAS' && <Alert severity="info">Sem escolha manual, será usada a menor tarifa calculada entre as duas referências completas. A regra de frete escolhida será aplicada às duas opções.</Alert>}
-        <TextField fullWidth label="Referência ajustada (R$)" value={manualExpected} onChange={event => setManualExpected(event.target.value)} helperText="Opcional. Informe 93,73 para igualar ao cobrado neste exemplo. A tarifa calculada e a justificativa continuam no histórico. Apague para voltar ao cálculo automático." inputProps={{ inputMode: 'decimal' }} />
+        <TextField fullWidth label="Referência ajustada (R$)" value={manualExpected} onChange={event => setManualExpected(event.target.value)} helperText="Opcional. Informe o valor acordado ap?s verificar a diverg?ncia. A tarifa calculada e a justificativa continuam no histórico. Apague para voltar ao cálculo automático." inputProps={{ inputMode: 'decimal' }} />
         <Typography variant="subtitle2">Corrigir notas vinculadas</Typography>
         <Typography variant="body2" color="text.secondary">Informe a série e o CNPJ do emitente ou a chave NF-e. Após salvar uma alteração de vínculo, consulte o Santri para buscar peso e valor.</Typography>
         {refs.map((ref, index) => <Grid container spacing={1.5} key={index} sx={{ p: 2, border: '1px solid #dfe7ee', borderRadius: 2, m: 0, width: '100%', bgcolor: '#fafcfe' }}>

@@ -107,6 +107,7 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
   const [flashId, setFlashId] = useState<string | null>(null);
   // Bottom sheet de revisão aberto pelo botão Concluir.
   const [revisaoAberta, setRevisaoAberta] = useState(false);
+  const [confirmandoFaltas, setConfirmandoFaltas] = useState(false);
   const [revisaoVisivel, setRevisaoVisivel] = useState(false);
   const [imagemExpandida, setImagemExpandida] = useState(false);
 
@@ -416,6 +417,7 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
   }
 
   function fecharRevisao() {
+    setConfirmandoFaltas(false);
     setRevisaoVisivel(false);
     setTimeout(() => setRevisaoAberta(false), 300);
   }
@@ -945,33 +947,41 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
               })}
             </ul>
 
+            {!concluidoTotalmente && confirmandoFaltas && (
+              <div role="alertdialog" aria-label="Confirmar itens faltantes" className="mx-4 mt-3 animate-pulse rounded-xl border-2 border-rose-600 bg-rose-100 p-4 text-base text-rose-950 motion-reduce:animate-none">
+                <p className="text-lg font-extrabold">Atenção: faltam {totalPedido - totalBipado} unidades em {totais.incompletos + totais.pendentes} produtos!</p>
+                <p className="mt-2 font-semibold">Deseja finalizar a separação com esses itens faltando?</p>
+              </div>
+            )}
             <div className="flex gap-2 border-t border-slate-100 p-4">
               <button
                 type="button"
                 onClick={fecharRevisao}
-                className="h-12 flex-1 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                className={cn('h-12 flex-1 rounded-xl border text-sm font-bold', !concluidoTotalmente && confirmandoFaltas ? 'border-emerald-700 bg-emerald-600 text-white hover:bg-emerald-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50')}
               >
                 Continuar separando
               </button>
               <Button
                 size="lg"
-                className="h-12 flex-1"
-                onClick={onConcluir}
+                className={cn('h-12 flex-1', !concluidoTotalmente && confirmandoFaltas && '!bg-rose-600 !text-white hover:!bg-rose-700')}
+                onClick={() => {
+                  if (!concluidoTotalmente && !confirmandoFaltas) {
+                    tocarSom('erro');
+                    vibrar([80, 40, 80]);
+                    setConfirmandoFaltas(true);
+                    return;
+                  }
+                  onConcluir();
+                }}
                 loading={concluindo}
-                disabled={!concluidoTotalmente}
                 iconLeft={<CheckCircle2 className="h-4 w-4" />}
-                title={
-                  concluidoTotalmente
-                    ? undefined
-                    : `Bipados ${totalBipado}/${totalPedido} — bipe todos os itens para concluir`
-                }
               >
-                Confirmar
+                {!concluidoTotalmente && confirmandoFaltas ? 'Sim, finalizar com faltas' : 'Confirmar'}
               </Button>
             </div>
             {!concluidoTotalmente ? (
               <p className="border-t border-slate-50 px-4 pb-3 pt-2 text-center text-[11px] text-slate-400">
-                {totalBipado}/{totalPedido} bipados — conclua todos os itens para confirmar
+                {totalBipado}/{totalPedido} unidades bipadas. Confira os itens antes de finalizar.
               </p>
             ) : null}
           </div>

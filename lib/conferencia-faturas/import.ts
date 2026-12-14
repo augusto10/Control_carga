@@ -1,3 +1,4 @@
+import { resolveDestinationUf } from './destination';
 import * as XLSX from 'xlsx';
 import { createHash } from 'crypto';
 import { normalize } from './report';
@@ -14,7 +15,7 @@ function number(v: unknown): number | null {
 function cents(v: unknown): number | null { const n = number(v); return n === null ? null : Math.round((n + Number.EPSILON) * 100); }
 function date(v: unknown): string | null {
   if (typeof v === 'number') { const d = XLSX.SSF.parse_date_code(v); return d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : null; }
-  const s = text(v), match = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/); if (match) return `${match[3]}-${match[2]}-${match[1]}`;
+  const s = text(v), match = s.match(/^(\d{2})\/(\d{2})\/(\d{4}|\d{2})(?!\d)/); if (match) return `${match[3].length === 2 ? '20' + match[3] : match[3]}-${match[2]}-${match[1]}`;
   return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null;
 }
 function validKey(v: unknown): string | null { return typeof v === 'string' && /^\d{44}$/.test(v.trim()) ? v.trim() : null; }
@@ -126,7 +127,7 @@ export function parseWorkbook(buffer: Buffer, filename: string, carrier?: Carrie
         if (matches.length > 1 || (candidates.length > 0 && !matches.length)) issues.push(`Vínculo ambíguo para NF ${num}; confira série e emitente na base.`);
       }
       const city = text(get(row, detailed ? 'CIDADE DESTINATARIO' : 'CIDADE'));
-      const uf = normalize(get(row, detailed ? 'UF DESTINATARIO' : 'UF')) || locations.get(normalize(city)) || '';
+      const uf = resolveDestinationUf(city, normalize(get(row, detailed ? 'UF DESTINATARIO' : 'UF')) || locations.get(normalize(city)) || '');
       if (!uf) issues.push('UF ausente: informe o destino na revisão.');
       const extras: Record<string, number> = {};
       for (const label of ['GRIS', 'TDE', 'TDC', 'PEDAGIO', 'OUTROS', 'TAS', 'TRT', 'TAR', 'COLETA', 'ENTREGA', 'FRETE ENTREGA', 'ADIC FRETE', 'AGENDAMENTO', 'DESPACHO', 'CAPATAZIA', 'SEPARACAO', 'TDA', 'CAT', 'ITR', 'POS', 'RDC', 'SEGURO FLUVIAL', 'REDESP FLUVIAL', 'SUFRAMA', 'DEV CANH NF', 'REEMBOLSO', 'VEICULO DEDICADO', 'PALETIZACAO', 'IMPOSTOS REPAS']) {

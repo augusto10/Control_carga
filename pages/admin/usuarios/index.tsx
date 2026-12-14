@@ -2,8 +2,7 @@ import { useState, useEffect } from 'react';
 import Head from 'next/head';
 import { 
   Users, 
-  UserPlus, 
-  Search, 
+  UserPlus,
   RefreshCw, 
   Edit, 
   Trash2, 
@@ -11,7 +10,6 @@ import {
   XCircle, 
   Shield, 
   Clock,
-  MoreVertical,
   AlertCircle,
   User,
   ShieldAlert,

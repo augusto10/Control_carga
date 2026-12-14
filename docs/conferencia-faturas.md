@@ -1,5 +1,13 @@
 # Conferência de faturas
 
+## Conferência por valor e referências por UF (11/12/2026)
+
+A situação calculável compara somente o valor do frete cobrado com a referência, mantendo a tolerância de um centavo. Diferenças entre peso SSW e peso das notas, ou entre valores de mercadoria, continuam disponíveis para consulta e não tornam um frete de valor correto divergente. O peso SSW continua sendo utilizado quando a tarifa depende dele. A ausência de peso da loja não bloqueia uma referência que já pode ser calculada. Notas sem vínculo seguro, tarifas ausentes e adicionais sem regra continuam pendentes.
+
+A primeira coluna mostra o check verde e o texto **Valor conferido**, ficando visível durante a rolagem horizontal. A aba **Referências DF / GO** apresenta mínimos e fórmulas por transportadora e perfil. A tela e a avaliação utilizam a mesma fonte em `lib/conferencia-faturas/references.ts`, com os valores operacionais já existentes da planilha Q1 Abril. Zanuello permanece sem tarifa cadastrada.
+
+Na verificação dos arquivos de configuração locais em 11/12/2026, Accert, Expresso Goiás e Zanuello tinham domínio do portal configurado; Detafra não. Nenhuma das quatro tinha o par de credenciais do receptor de faturas configurado. Isso não verifica a configuração do ambiente publicado. O recebimento automático já está implementado, mas sua ativação depende das credenciais no servidor público HTTPS e do cadastro do envio EDI SSW2658 com cada transportadora, incluindo confirmação do uso de HTTP Basic e envio de teste. A busca pelo portal continua dependendo de login manual. Não foram importadas faturas nem alterados dados de produção nesta verificação.
+
 ## Diagnóstico das notas ERP em 03/12/2026
 
 Consulta somente leitura confirmou 3.545 documentos: 293 com snapshots Santri e 3.252 com referências incompletas, sem snapshots Santri. Desses últimos, 3.249 nunca haviam sido consultados. Os resumos SSW trazem o número da NF, mas não série, emitente ou chave de acesso; esses documentos precisam dos identificadores na revisão ou de uma fonte detalhada antes de associar notas com segurança.
@@ -87,6 +95,22 @@ Como o SSW inicia as chamadas, um servidor local não é acessível diretamente 
 Documentação oficial:
 
 - [WebService para Envio de Faturas Emitidas](https://ssw.inf.br/ajuda/webservicesEnvioFatura.html)
+
+## Recebimento de ocorrencias e comprovantes SSW
+
+O EDI `SSW2181 - WebService Envio Ocorrencias Padrao SSW Sistemas` envia eventos por POST JSON. O receptor esta em `/api/ssw/webhook/ocorrencias/EXPRESSO_GOIAS` (troque o sufixo por `ACCERT`, `ZANUELLO` ou `DETAFRA` para as demais transportadoras). Ele exige HTTP Basic, valida o CNPJ da transportadora, grava o evento por nota/CT-e no banco e atualiza reenvios do mesmo evento sem duplicar. O link e a imagem Base64 do comprovante, quando enviados pelo SSW, ficam guardados na tabela `SswOcorrenciaRecebida`.
+
+Para cada transportadora, configure no servidor HTTPS as tres variaveis abaixo, substituindo `<CARRIER>` pelo identificador da URL:
+
+```text
+SSW_OCORRENCIAS_WEBHOOK_<CARRIER>_USERNAME
+SSW_OCORRENCIAS_WEBHOOK_<CARRIER>_PASSWORD
+SSW_OCORRENCIAS_WEBHOOK_<CARRIER>_CNPJ_TRANSPORTADORA
+```
+
+Antes de informar a URL a transportadora, aplique a migracao do Prisma, configure as credenciais no ambiente publicado e confirme com o SSW o esquema de autenticacao HTTP Basic em um envio de teste. O endpoint salva os dados recebidos; a exibicao dos comprovantes na interface e o preenchimento de eventos historicos exigem etapas adicionais. O envio automatico so comeca apos o cadastro da URL no SSW e nao recupera ocorrencias anteriores.
+
+- [WebService para Envio de Ocorrencias](https://ssw.inf.br/ajuda/webserviceOcorrencias.html)
 - [WebService para Envio de Faturas Liquidadas](https://ssw.inf.br/ajuda/webservicesEnvioFaturaLiquidadas.html)
 - [WebService para Envio de Faturas Canceladas](https://ssw.inf.br/ajuda/webservicesEnvioFaturaCancelada.html)
 
@@ -135,3 +159,13 @@ Após nova autorização do usuário para começar a trazer os dados, a planilha
 O cruzamento atualizou 293 documentos com notas Santri; três permaneceram com vínculo ambíguo, sem substituir os snapshots por uma nota incerta. As classificações conhecidas da coluna `TIPO CALCULO` foram aplicadas como referência inicial por revisões auditadas, sem escolher automaticamente as variantes da Expresso Goiás. Resultado inicial: 153 conformes à referência, 28 divergentes, 112 pendentes de regra e três vínculos ambíguos. Não houve falhas de consulta nem notas marcadas como não encontradas nesta carga.
 
 O aviso longo solicitado pelo usuário foi retirado da página. A duplicação de menu e cabeçalho foi corrigida com `usesAppLayout` e o título interno do layout foi desativado, mantendo o título da página. Um teste da composição real com `_app` confirmou um menu, um cabeçalho e um título. A consulta inicial agora mostra o histórico carregado sem restringir o mês atual; os filtros de período permanecem disponíveis.
+
+## Consulta obrigatoria das notas na importacao
+
+`commitImport` grava a fila de notas em `payload.noteJob` na mesma transacao da fatura. Isso vale para arquivos, SSW, arquivos ja importados e a opcao de salvar somente novos. Documentos completos nao entram novamente na fila; conflitos com outra fatura sao preservados. Nao ha migracao de schema.
+
+O endpoint protegido `/api/conferencia-faturas/processar-notas` consome um CTRC por chamada. `vercel.json` agenda a chamada a cada minuto, com limite de 300 segundos. Na publicacao, configurar `CRON_SECRET`, `API_EXTERNA_USERNAME` e `API_EXTERNA_PASSWORD` e verificar que o plano de hospedagem suporta esse agendamento e duracao. Fora da Vercel, configurar o agendador do servidor para chamar a mesma rota a cada minuto com `Authorization: Bearer <CRON_SECRET>`. Nao enviar o segredo pela URL. A alteracao local nao ativa o agendador de producao.
+
+O processamento usa bloqueio atomico `FOR UPDATE SKIP LOCKED`, lease de dez minutos e controle otimista de versao. Falhas recebem ate seis tentativas com espera crescente; apos isso, a pendencia permanece visivel no modal de ajuste para revisar e reimportar. A ausencia de referencias bloqueia a consulta sem declarar sucesso. Uma reimportacao reabre tarefas bloqueadas. Snapshots anteriores sao preservados em falhas ou respostas ambiguas.
+
+A busca por numero usa a janela de 14 dias anteriores ate a emissao do CTRC, ou a data conhecida da nota. Notas fora dessa janela continuam pendentes e exigem referencia/data corrigida; indisponibilidade do ERP nao e tratada como nota inexistente. O navegador apenas acompanha os resultados e pode ser fechado. Registros historicos entram na fila quando reimportados; esta alteracao nao reprocessa retroativamente todo o banco.

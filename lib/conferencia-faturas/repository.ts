@@ -6,6 +6,7 @@ import { evaluateDocument } from './calculate';
 import { currentIssues } from './review';
 import { filterDocuments } from './report';
 import { isSantriNoteIdentifiable } from './santri';
+import { enqueueFreightNotes } from './note-job';
 import type { Filters, FreightDocument, ImportPreview } from './types';
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -56,14 +57,14 @@ export async function inspectImport(preview: ImportPreview) {
     if (!old) {
       syncDocumentIds[d.id] = d.id;
       syncDocumentNotes[d.id] = d.refs.length;
-      syncDocumentIdentifiableNotes[d.id] = d.refs.filter(isSantriNoteIdentifiable).length;
+      syncDocumentIdentifiableNotes[d.id] = d.refs.filter(ref => isSantriNoteIdentifiable(ref) || !!(ref.date || d.emissionDate)).length;
       continue;
     }
     if (normalizeInvoice(old.invoice) !== normalizeInvoice(d.invoice)) { conflicts.push(`${d.ctrc} já pertence à fatura ${old.invoice}.`); continue; }
     syncDocumentIds[d.id] = old.id;
     const storedRefs = (old.payload as unknown as StoredDocument).refs;
     syncDocumentNotes[d.id] = Array.isArray(storedRefs) ? storedRefs.length : 0;
-    syncDocumentIdentifiableNotes[d.id] = Array.isArray(storedRefs) ? storedRefs.filter(isSantriNoteIdentifiable).length : 0;
+    syncDocumentIdentifiableNotes[d.id] = Array.isArray(storedRefs) ? storedRefs.filter(ref => isSantriNoteIdentifiable(ref) || !!(ref.date || (old.payload as unknown as StoredDocument).emissionDate)).length : 0;
     versions[d.id] = old.version;
     if (sameContent(old.payload, d)) unchanged.push(d.id); else changed.push(d.id);
   }
@@ -73,8 +74,32 @@ export async function inspectImport(preview: ImportPreview) {
 }
 export async function commitImport(preview: ImportPreview, actorId: string, replace: boolean, expectedVersions: Record<string, number>, onlyNew = false) {
   return prisma.$transaction(async tx => {
+    async function queueMissingNotes() {
+      const rows = await tx.faturaFreteDocumento.findMany({ where: { OR: preview.documents.map(d => ({ carrier: d.carrier, ctrc: d.ctrc })) } });
+      const invoices = new Map(preview.documents.map(d => [`${d.carrier}|${d.ctrc}`, normalizeInvoice(d.invoice)]));
+      const queued: { id: string; version: number; payload: FreightDocument }[] = [];
+      const revisions: Prisma.FaturaFreteRevisaoCreateManyInput[] = [];
+      for (const row of rows) {
+        if (invoices.get(`${row.carrier}|${row.ctrc}`) !== normalizeInvoice(row.invoice)) continue;
+        const before = row.payload as unknown as FreightDocument;
+        const after = enqueueFreightNotes(before);
+        if (after === before) continue;
+        queued.push({ id: row.id, version: row.version, payload: after });
+        revisions.push({ documentoId: row.id, actorId, action: 'AGENDAMENTO_SANTRI', justification: 'Busca obrigatoria de notas apos importacao.', before: row.payload as Prisma.InputJsonValue, after: json(after) });
+      }
+      if (queued.length) {
+        const count = await tx.$executeRaw(Prisma.sql`
+          UPDATE "FaturaFreteDocumento" d SET payload = q.payload, version = d.version + 1, "updatedAt" = CURRENT_TIMESTAMP
+          FROM jsonb_to_recordset(${JSON.stringify(queued)}::jsonb) AS q(id text, version integer, payload jsonb)
+          WHERE d.id = q.id AND d.version = q.version
+        `);
+        if (count !== queued.length) throw new AuditError(409, 'stale_document', 'Documento alterado durante a importacao. Tente novamente.');
+        await tx.faturaFreteRevisao.createMany({ data: revisions });
+      }
+      return queued.length;
+    }
     const previous = await tx.faturaFreteLote.findUnique({ where: { hash: preview.hash } });
-    if (previous) return { id: previous.id, alreadyImported: true, created: 0, updated: 0, skipped: preview.documents.length };
+    if (previous) return { id: previous.id, alreadyImported: true, created: 0, updated: 0, skipped: preview.documents.length, queued: await queueMissingNotes() };
     const groups = Array.from(new Set(preview.documents.map(d => d.carrier))).map(carrier => ({ carrier, ctrc: { in: preview.documents.filter(d => d.carrier === carrier).map(d => d.ctrc) } }));
     const existing = await tx.faturaFreteDocumento.findMany({ where: { OR: groups } });
     const byKey = new Map(existing.map(d => [`${d.carrier}|${d.ctrc}`, d]));
@@ -88,7 +113,7 @@ export async function commitImport(preview: ImportPreview, actorId: string, repl
       }
     }
     const newDocs = preview.documents.filter(d => !byKey.has(`${d.carrier}|${d.ctrc}`));
-    if (onlyNew && newDocs.length === 0) return { id: null, alreadyImported: false, created: 0, updated: 0, skipped: preview.documents.length };
+    if (onlyNew && newDocs.length === 0) return { id: null, alreadyImported: false, created: 0, updated: 0, skipped: preview.documents.length, queued: await queueMissingNotes() };
     const lote = await tx.faturaFreteLote.create({ data: { hash: preview.hash, filename: preview.filename, actorId, warnings: json(preview.warnings) } });
     if (newDocs.length) {
       await tx.faturaFreteDocumento.createMany({ data: newDocs.map(d => ({ id: d.id, ...fields(d), loteId: lote.id, payload: json({ ...d, importFingerprint: fingerprint(d) }) })) });
@@ -138,7 +163,7 @@ export async function commitImport(preview: ImportPreview, actorId: string, repl
       await tx.faturaFreteRevisao.createMany({ data: revisions });
     }
     return { id: lote.id, alreadyImported: false, created: newDocs.length, updated: updates.length,
-      skipped: preview.documents.length - newDocs.length - updates.length };
+      skipped: preview.documents.length - newDocs.length - updates.length, queued: await queueMissingNotes() };
   }, { timeout: 15000 });
 }
 export async function listDocuments(filters: Filters) {
