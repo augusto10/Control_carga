@@ -51,10 +51,12 @@ async function handler(req: AgentAuthenticatedRequest, res: NextApiResponse) {
   }
 
   try {
-    // Tipo necessário antes do update: updateMany não retorna o registro.
+    // Tipo e payload necessários antes do update: updateMany não retorna o
+    // registro. O pedidoId do payload serve de fallback para localizar o
+    // Pedidos quando `jobId` divergiu (jobs CONCLUIR_SEPARACAO duplicados).
     const jobAtual = await automationPrisma.job.findUnique({
       where: { id },
-      select: { type: true },
+      select: { type: true, payload: true },
     });
 
     const updated = await automationPrisma.job.updateMany({
@@ -77,10 +79,13 @@ async function handler(req: AgentAuthenticatedRequest, res: NextApiResponse) {
     // Reflete o resultado no Pedidos do banco principal:
     // sucesso → FINALIZADO; falha → FALHA_AUTOMACAO (pedido volta à fila),
     // exceto CONCLUIR_SEPARACAO que volta a EM_SEPARACAO para retry na central.
+    const payloadPedidoId = Number((jobAtual?.payload as { pedidoId?: unknown })?.pedidoId);
+    const pedidoId = Number.isInteger(payloadPedidoId) ? payloadPedidoId : undefined;
+
     if (jobAtual?.type === JOB_TYPE_SEPARACAO) {
-      await sincronizarPedidoDoJob(id, success);
+      await sincronizarPedidoDoJob(id, success, 'FALHA_AUTOMACAO', pedidoId);
     } else if (jobAtual?.type === JOB_TYPE_CONCLUIR_SEPARACAO) {
-      await sincronizarPedidoDoJob(id, success, 'EM_SEPARACAO');
+      await sincronizarPedidoDoJob(id, success, 'EM_SEPARACAO', pedidoId);
     }
 
     return res.status(200).json({ success: true });

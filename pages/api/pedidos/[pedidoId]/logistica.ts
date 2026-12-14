@@ -243,6 +243,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
+  // Escopo enxuto para a bipagem: só pedido + separacoes + itens_separacoes
+  // (sem notas/entregas/pendencias no ERP e sem SSW/prazo aqui).
+  if (String(req.query.escopo || '') === 'separacao') {
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    try {
+      const logistica = await buscarLogisticaAtual(id, username, password, 'separacao');
+      if (!logistica) {
+        return res.status(404).json({ error: 'Pedido nao encontrado no ERP' });
+      }
+      return res.status(200).json({ logistica });
+    } catch (error) {
+      console.error(`[Pedido Logistica] Falha ao buscar escopo separacao do pedido ${id}:`, error);
+      return res.status(503).json({ error: 'Nao foi possivel carregar a separacao do pedido no ERP' });
+    }
+  }
+
   const cacheKey = `${id}:${chaveNfeInformada || ''}:${numeroNotaInformado || ''}:${transportadoraInformada || ''}`;
   const cached = pedidoLogisticaCache.get(cacheKey);
   if (

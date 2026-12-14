@@ -7,6 +7,8 @@ const JOB_TYPE = 'CONCLUIR_SEPARACAO';
 
 type ItemBipagemPayload = {
   produtoId: string;
+  codigoAdm?: string | null;
+  codigoBarras?: string | null;
   quantidadePedida: number;
   quantidadeBipada: number;
 };
@@ -62,6 +64,35 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
       });
     }
 
+    // Idempotência: clique duplo/retry não pode criar um segundo job — senão
+    // o agente executa o mais antigo enquanto Pedidos.jobId aponta para o
+    // mais novo, e a sincronização no complete não localiza o registro.
+    if (ativa.jobId) {
+      const jobExistente = await automationPrisma.job.findUnique({
+        where: { id: ativa.jobId },
+        select: { id: true, type: true, status: true },
+      });
+      if (
+        jobExistente?.type === JOB_TYPE &&
+        (jobExistente.status === 'QUEUED' || jobExistente.status === 'RUNNING')
+      ) {
+        return res.status(200).json({
+          success: true,
+          job: { id: jobExistente.id, type: jobExistente.type, status: jobExistente.status },
+        });
+      }
+    }
+
+    // Itens separados para o agente do ERP: codigoAdm (fallback: código de
+    // barras, depois produtoId) + quantidade efetivamente bipada.
+    const produtos = (Array.isArray(body.itens) ? body.itens : [])
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => ({
+        codigoAdm: String(item.codigoAdm || item.codigoBarras || item.produtoId || '').trim(),
+        quantidade: Math.max(0, Number(item.quantidadeBipada) || 0),
+      }))
+      .filter((produto) => produto.codigoAdm.length > 0);
+
     const job = await automationPrisma.job.create({
       data: {
         type: JOB_TYPE,
@@ -69,6 +100,7 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
           pedidoId,
           admCodigoSeparador: usuario.codigoAdm,
           admSenhaSeparador: usuario.senhaAdm,
+          produtos,
         },
       },
       select: { id: true, type: true, status: true },

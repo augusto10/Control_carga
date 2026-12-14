@@ -66,7 +66,7 @@ async function handler(req: AgentAuthenticatedRequest, res: NextApiResponse) {
         attempts: { gte: MAX_TENTATIVAS_JOB },
         type: { in: [JOB_TYPE_SEPARACAO, JOB_TYPE_CONCLUIR_SEPARACAO] },
       },
-      select: { id: true, type: true },
+      select: { id: true, type: true, payload: true },
     });
     await automationPrisma.job.updateMany({
       where: {
@@ -81,10 +81,14 @@ async function handler(req: AgentAuthenticatedRequest, res: NextApiResponse) {
       },
     });
     for (const expirado of expirados) {
+      const expiradoPedidoId = Number(
+        (expirado.payload as { pedidoId?: unknown })?.pedidoId
+      );
       await sincronizarPedidoDoJob(
         expirado.id,
         false,
-        expirado.type === JOB_TYPE_CONCLUIR_SEPARACAO ? 'EM_SEPARACAO' : 'FALHA_AUTOMACAO'
+        expirado.type === JOB_TYPE_CONCLUIR_SEPARACAO ? 'EM_SEPARACAO' : 'FALHA_AUTOMACAO',
+        Number.isInteger(expiradoPedidoId) ? expiradoPedidoId : undefined
       );
     }
 

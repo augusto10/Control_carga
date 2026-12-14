@@ -6,10 +6,9 @@ import {
   ChevronRight,
   Info,
   Keyboard,
+  LayoutGrid,
   List,
-  Minus,
   Package,
-  Plus,
   Search,
   SlidersHorizontal,
   X,
@@ -64,6 +63,32 @@ function ordenarItens(itens: ItemBipagem[]) {
 const FLASH_MS = 800;
 const AUTO_AVANCO_MS = 700;
 
+// No celular a área de transferência pode ser inserida pelo teclado (Gboard)
+// como commit de IME, sem disparar o evento 'paste'. O inputType do
+// InputEvent nativo é a forma confiável de detectar inserção externa.
+function veioDeColagem(event: React.ChangeEvent<HTMLInputElement>) {
+  const inputType = (event.nativeEvent as InputEvent).inputType;
+  return typeof inputType === 'string' && /Paste|Drop|Replacement/i.test(inputType);
+}
+
+// Sugestão de colagem do teclado (clipboard do Gboard, autofill, long-press)
+// insere a área de transferência como UM commit com vários caracteres —
+// enquanto a digitação real é 1 caractere por beforeinput. Bloquear no
+// beforeinput é mais confiável que onPaste/onChange: corta o evento antes
+// de chegar ao DOM, cobrindo inputTypes que variam entre teclados.
+// No input do scanner passamos apenasInputType=true porque alguns wedges
+// entregam o código inteiro num único commit legítimo de vários chars.
+function bloquearInsercaoExterna(event: React.FormEvent<HTMLInputElement>, apenasInputType = false) {
+  const nativo = event.nativeEvent as InputEvent;
+  const inputType = nativo.inputType ?? '';
+  const dados = typeof nativo.data === 'string' ? nativo.data : '';
+  const externo =
+    /Paste|Drop|Replacement/i.test(inputType) ||
+    (!apenasInputType && dados.length > 1);
+  if (externo) event.preventDefault();
+  return externo;
+}
+
 export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, concluindo }: BipagemSequencialProps) {
   const itensOrdenados = useMemo(() => ordenarItens(itens), [itens]);
 
@@ -75,28 +100,27 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
   // Input manual colapsável: o coletor não tem teclado físico e o teclado
   // virtual ocupa metade da tela — o campo só aparece quando solicitado.
   const [campoManualAberto, setCampoManualAberto] = useState(false);
-  const [visualizacaoLista, setVisualizacaoLista] = useState(false);
-  const [leitorAtivo, setLeitorAtivo] = useState(true);
-  const [diagnosticoLeitor, setDiagnosticoLeitor] = useState({ teclas: 0, texto: 0, ultimo: 'aguardando' });
-  const campoManualAbertoRef = useRef(false);
-  campoManualAbertoRef.current = campoManualAberto;
+  // Visualização: card sequencial (foto + dados, navegação por swipe/botões)
+  // ou lista compacta com todos os produtos para localizar pelo endereço.
+  const [modoVisualizacao, setModoVisualizacao] = useState<'card' | 'lista'>('card');
   // Flash verde no card ao bipar com sucesso.
   const [flashId, setFlashId] = useState<string | null>(null);
-  // Itens cuja quantidade foi ajustada manualmente (−/+): marcados no resumo.
-  const [alterados, setAlterados] = useState<Set<string>>(new Set());
   // Bottom sheet de revisão aberto pelo botão Concluir.
   const [revisaoAberta, setRevisaoAberta] = useState(false);
   const [confirmandoFaltas, setConfirmandoFaltas] = useState(false);
   const [revisaoVisivel, setRevisaoVisivel] = useState(false);
   const [imagemExpandida, setImagemExpandida] = useState(false);
 
-  // Buffer do wedge do scanner em ref: não precisa de input focado, então o
-  // teclado virtual nunca abre no Android.
+  // Buffer do wedge para o listener global de keydown (fallback: wedges que
+  // disparam key events de hardware chegam ao document mesmo sem foco).
   const bufferLeituraRef = useRef('');
-  const scannerInputRef = useRef<HTMLInputElement | null>(null);
-  const scannerInputValueRef = useRef('');
-  const scannerIdleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const concluirLeituraRef = useRef<() => void>(() => {});
+  // Input oculto sempre focado (caminho principal no coletor): o wedge do
+  // Movfast só entrega caracteres a um elemento editável com foco — eles
+  // passam pelo input framework do Android e não chegam como keydown no
+  // document. inputMode="none" mantém o campo editável sem abrir o
+  // teclado virtual, inclusive nos refocos após tocar em botões.
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [bufferLeitura, setBufferLeitura] = useState('');
   const processarLeituraRef = useRef<(codigo: string) => void>(() => {});
   const audioRef = useRef<AudioContext | null>(null);
   const feedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -155,26 +179,27 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itensOrdenados]);
 
-  // Captura global do scanner (keyboard wedge): os caracteres chegam como
-  // keydown no document mesmo sem elemento focado. Ignora quando um campo
-  // real está focado (ex.: código manual) para não competir com a digitação.
+  // Captura global de keydown como fallback: em wedges que emulam teclado
+  // de hardware os caracteres chegam ao document mesmo sem foco. Ignora
+  // quando um campo está focado (o input oculto ou o manual) para não
+  // duplicar a leitura — nesses casos quem processa é o próprio input.
   useEffect(() => {
-    scannerInputRef.current?.focus({ preventScroll: true });
     function handleScannerKeyDown(event: KeyboardEvent) {
       const alvo = event.target;
       if (
-        (alvo instanceof HTMLInputElement && alvo.dataset.manualBarcode === 'true') ||
+        alvo instanceof HTMLInputElement ||
         alvo instanceof HTMLTextAreaElement ||
         (alvo instanceof HTMLElement && alvo.isContentEditable)
       ) {
         return;
       }
-      if (event.key === 'Enter' || event.key === 'Tab') {
-        setDiagnosticoLeitor(atual => ({ ...atual, ultimo: event.key }));
-        if (!bufferLeituraRef.current && !scannerInputValueRef.current) return;
+      if (event.key === 'Enter') {
+        const valor = bufferLeituraRef.current.trim();
+        bufferLeituraRef.current = '';
+        if (!valor) return;
         // Impede que o Enter do wedge re-ative um botão focado (ex.: "+").
         event.preventDefault();
-        concluirLeituraRef.current();
+        processarLeituraRef.current(valor);
         return;
       }
       if (
@@ -188,37 +213,17 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
         // espaço no código re-executariam o clique do botão.
         if (alvo instanceof HTMLButtonElement) alvo.blur();
         bufferLeituraRef.current += event.key;
-        setDiagnosticoLeitor(atual => ({ ...atual, teclas: atual.teclas + 1, ultimo: 'tecla' }));
-        if (scannerIdleRef.current) clearTimeout(scannerIdleRef.current);
-        scannerIdleRef.current = setTimeout(() => concluirLeituraRef.current(), 400);
       }
     }
-    document.addEventListener('keydown', handleScannerKeyDown, true);
-    return () => document.removeEventListener('keydown', handleScannerKeyDown, true);
+    document.addEventListener('keydown', handleScannerKeyDown);
+    return () => document.removeEventListener('keydown', handleScannerKeyDown);
   }, []);
-
-  function concluirEntradaScanner() {
-    if (scannerIdleRef.current) clearTimeout(scannerIdleRef.current);
-    scannerIdleRef.current = null;
-    const codigo = (scannerInputValueRef.current || bufferLeituraRef.current).trim();
-    scannerInputValueRef.current = '';
-    bufferLeituraRef.current = '';
-    if (scannerInputRef.current) scannerInputRef.current.value = '';
-    if (codigo) processarLeituraRef.current(codigo);
-    scannerInputRef.current?.focus({ preventScroll: true });
-  }
-  concluirLeituraRef.current = concluirEntradaScanner;
-
-  function focarLeitor() {
-    if (!campoManualAbertoRef.current) scannerInputRef.current?.focus({ preventScroll: true });
-  }
 
   useEffect(
     () => () => {
       if (feedbackTimeoutRef.current) clearTimeout(feedbackTimeoutRef.current);
       if (flashTimeoutRef.current) clearTimeout(flashTimeoutRef.current);
       if (avancoTimeoutRef.current) clearTimeout(avancoTimeoutRef.current);
-      if (scannerIdleRef.current) clearTimeout(scannerIdleRef.current);
     },
     []
   );
@@ -366,11 +371,39 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
     setCodigoManual('');
   }
 
-  function ajustarManual(item: ItemBipagem, delta: number) {
-    const novaQuantidade = Math.max(0, Math.min(metaDoItem(item), item.quantidadeBipada + delta));
-    if (novaQuantidade === item.quantidadeBipada) return;
-    onAlterarQuantidade(item.produtoId, novaQuantidade);
-    setAlterados((atual) => new Set(atual).add(item.produtoId));
+  // Enter do wedge processa a leitura acumulada no input oculto.
+  function handleInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const valor = bufferLeitura.trim();
+    setBufferLeitura('');
+    if (valor) processarLeituraRef.current(valor);
+  }
+
+  // Alguns wedges entregam a quebra de linha direto no valor (commit de
+  // texto via IME, sem keydown de Enter) — processa o trecho antes do \n.
+  function handleInputChange(event: React.ChangeEvent<HTMLInputElement>) {
+    if (veioDeColagem(event)) return; // controlled input re-renderiza com o valor antigo
+    const valor = event.target.value;
+    if (valor.includes('\n')) {
+      const codigo = valor.replace(/\n/g, '').trim();
+      setBufferLeitura('');
+      if (codigo) processarLeituraRef.current(codigo);
+      return;
+    }
+    setBufferLeitura(valor);
+  }
+
+  // Mantém o foco no input oculto (o wedge precisa de alvo editável), sem
+  // roubar o foco quando o usuário abre o campo manual ou outro campo de
+  // texto. Com inputMode="none" o refoco nunca abre o teclado virtual.
+  function manterFocoNoBipador() {
+    setTimeout(() => {
+      const ativo = document.activeElement;
+      const focoEmOutroCampo =
+        ativo instanceof HTMLInputElement || ativo instanceof HTMLTextAreaElement;
+      if (!focoEmOutroCampo) inputRef.current?.focus();
+    }, 150);
   }
 
   function navegar(delta: number) {
@@ -386,7 +419,7 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
   function fecharRevisao() {
     setConfirmandoFaltas(false);
     setRevisaoVisivel(false);
-    setTimeout(() => { setRevisaoAberta(false); scannerInputRef.current?.focus({ preventScroll: true }); }, 300);
+    setTimeout(() => setRevisaoAberta(false), 300);
   }
 
   const metaAtual = itemAtual ? metaDoItem(itemAtual) : 0;
@@ -398,33 +431,111 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
       : 0;
   const codigoBarrasProduto = itemAtual?.codigoBarrasProduto || itemAtual?.codigoBarras;
 
+  function rotuloStatus(status: 'pendente' | 'incompleto' | 'completo') {
+    return status === 'completo' ? 'Completo' : status === 'incompleto' ? 'Incompleto' : 'Pendente';
+  }
+
+  // Bipagem manual: fallback colapsável — o coletor não tem teclado físico
+  // e o teclado virtual cobre metade da tela. Mesmo bloco no card e na lista.
+  const campoManualBipagem = (
+    <div className="mt-2 shrink-0 border-t border-slate-100 pt-2">
+      {campoManualAberto ? (
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              autoFocus
+              value={codigoManual}
+              onChange={(event) => {
+                if (veioDeColagem(event)) return;
+                setCodigoManual(event.target.value);
+              }}
+              // Colagem/sugestão do teclado sempre chega como bloco
+              // (>1 char por beforeinput); digitação real é 1 por vez.
+              onBeforeInput={(event) => bloquearInsercaoExterna(event)}
+              onPaste={(event) => event.preventDefault()}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  handleManualSubmit();
+                }
+              }}
+              placeholder="Digitar código"
+              inputMode="numeric"
+              className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm outline-none focus:border-primary focus:bg-white"
+            />
+          </div>
+          <Button
+            size="lg"
+            onClick={handleManualSubmit}
+            className="h-11 px-5"
+            iconLeft={<Barcode className="h-5 w-5" />}
+          >
+            Bipar
+          </Button>
+          <button
+            type="button"
+            onClick={() => {
+              setCampoManualAberto(false);
+              // O input manual desmonta e o foco vai para o body — devolve
+              // explicitamente ao input oculto (sem isso o wedge fica sem
+              // alvo editável após fechar o campo).
+              setTimeout(() => inputRef.current?.focus(), 0);
+            }}
+            aria-label="Fechar digitação manual"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-400"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setCampoManualAberto(true)}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 text-xs font-semibold text-slate-500"
+        >
+          <Keyboard className="h-4 w-4" />
+          Digitar código
+        </button>
+      )}
+    </div>
+  );
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
+    // select-none + bloqueio de copy: os dados do produto (nome, códigos,
+    // endereço) não podem ser selecionados/copiados na bipagem. Campos de
+    // input continuam editáveis — user-select não impede digitação.
+    <div
+      className="flex min-h-0 flex-1 flex-col gap-2 select-none"
+      onCopy={(event) => event.preventDefault()}
+      // Sem menu de contexto (long-press no celular): remove as opções
+      // Copiar/Colar do card e dos campos de digitação.
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      {/* Input oculto sempre focado: o wedge do coletor só entrega texto a
+          um campo editável com foco. inputMode="none" mantém o teclado
+          virtual fechado (inclusive nos refocos do onBlur). Colar é
+          bloqueado para forçar leitura real do código. */}
       <input
-        ref={scannerInputRef}
-        aria-label="Leitor de codigo de barras"
-        inputMode="numeric"
+        ref={inputRef}
+        value={bufferLeitura}
+        onChange={handleInputChange}
+        onBeforeInput={(event) => bloquearInsercaoExterna(event, true)}
+        onKeyDown={handleInputKeyDown}
+        onPaste={(event) => event.preventDefault()}
+        onBlur={manterFocoNoBipador}
+        inputMode="none"
         autoComplete="off"
-        className="absolute left-0 top-0 h-11 w-full border-0 bg-transparent text-transparent caret-transparent outline-none pointer-events-none"
-        onFocus={() => {
-          setLeitorAtivo(true);
-          setDiagnosticoLeitor(atual => ({ ...atual, ultimo: 'foco' }));
-          const teclado = (navigator as Navigator & { virtualKeyboard?: { hide: () => void } }).virtualKeyboard;
-          if (teclado) requestAnimationFrame(() => teclado.hide());
-        }}
-        onBlur={() => { setLeitorAtivo(false); setDiagnosticoLeitor(atual => ({ ...atual, ultimo: 'sem foco' })); }}
-        onChange={event => {
-          scannerInputValueRef.current = event.target.value;
-          setDiagnosticoLeitor(atual => ({ ...atual, texto: atual.texto + 1, ultimo: 'texto' }));
-          if (scannerIdleRef.current) clearTimeout(scannerIdleRef.current);
-          scannerIdleRef.current = setTimeout(concluirEntradaScanner, 400);
-        }}
-        onKeyDown={event => {
-          if (event.key === 'Enter' || event.key === 'Tab') {
-            event.preventDefault();
-            concluirEntradaScanner();
-          }
-        }}
+        autoCapitalize="off"
+        autoCorrect="off"
+        aria-label="Leitura do scanner"
+        tabIndex={-1}
+        className="sr-only"
+        autoFocus
       />
       {/* Navegação sequencial: um produto por vez */}
       {itemAtual ? (
@@ -442,28 +553,50 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
             />
           </div>
 
-          <div className="flex shrink-0 items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-600">{totais.completos} de {itensOrdenados.length} produtos completos</span>
-            {!leitorAtivo && !campoManualAberto && <button type="button" onClick={() => scannerInputRef.current?.focus({ preventScroll: true })} className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900">Ativar leitor</button>}
-            <button type="button" data-view-switch onPointerDown={event => event.preventDefault()} onClick={() => setVisualizacaoLista(atual => !atual)} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700" aria-pressed={visualizacaoLista}>
-              {visualizacaoLista ? <Package className="h-4 w-4" /> : <List className="h-4 w-4" />}
-              {visualizacaoLista ? 'Ver produto' : 'Ver lista'}
-            </button>
+          {/* Switch de visualização: card sequencial x lista compacta */}
+          <div className="flex shrink-0 items-center justify-between">
+            {modoVisualizacao === 'lista' ? (
+              <p className="text-xs font-semibold text-slate-500">
+                {itensOrdenados.length} produtos
+              </p>
+            ) : (
+              <span />
+            )}
+            <div className="flex gap-1 rounded-xl border border-slate-200 bg-white p-1">
+              <button
+                type="button"
+                onClick={() => setModoVisualizacao('card')}
+                aria-pressed={modoVisualizacao === 'card'}
+                className={cn(
+                  'flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold',
+                  modoVisualizacao === 'card'
+                    ? 'bg-primary text-white'
+                    : 'text-slate-500'
+                )}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Card
+              </button>
+              <button
+                type="button"
+                onClick={() => setModoVisualizacao('lista')}
+                aria-pressed={modoVisualizacao === 'lista'}
+                className={cn(
+                  'flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold',
+                  modoVisualizacao === 'lista'
+                    ? 'bg-primary text-white'
+                    : 'text-slate-500'
+                )}
+              >
+                <List className="h-3.5 w-3.5" />
+                Lista
+              </button>
+            </div>
           </div>
-          <p role="status" className="shrink-0 text-[10px] text-slate-500">Leitor: {leitorAtivo ? 'foco ativo' : 'sem foco'} · teclas {diagnosticoLeitor.teclas} · texto {diagnosticoLeitor.texto} · último {diagnosticoLeitor.ultimo}</p>
 
-          {visualizacaoLista && <div className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-slate-200 bg-white pb-24">
-            {itensOrdenados.map(item => {
-              const completo = item.quantidadeBipada >= item.quantidadePedida;
-              return <button key={item.produtoId} type="button" data-view-switch onPointerDown={event => event.preventDefault()} onClick={() => { setAtualId(item.produtoId); setVisualizacaoLista(false); }} className={cn('flex w-full items-center gap-3 border-b border-slate-100 p-3 text-left', flashId === item.produtoId && 'bg-emerald-50')}>
-                {item.imagemUrl ? <img src={item.imagemUrl} alt="" className="h-12 w-12 shrink-0 rounded-lg object-contain" /> : <Package className="h-8 w-8 shrink-0 text-slate-300" />}
-                <span className="min-w-0 flex-1"><span className="block truncate text-xs text-slate-500">{item.marca || 'Sem marca'}</span><span className="block text-sm font-semibold text-slate-800">{item.nome}</span></span>
-                <span className={cn('shrink-0 rounded-lg px-2 py-1 text-xs font-bold', completo ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800')}>{item.quantidadeBipada}/{item.quantidadePedida}</span>
-              </button>;
-            })}
-          </div>}
-
-          <div className={cn('shrink-0 items-center justify-between', visualizacaoLista ? 'hidden' : 'flex')}>
+          {modoVisualizacao === 'card' ? (
+          <>
+          <div className="flex shrink-0 items-center justify-between">
             <button
               type="button"
               onClick={() => navegar(-1)}
@@ -506,7 +639,7 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
               if (Math.abs(deslocamento) >= 50) navegar(deslocamento < 0 ? 1 : -1);
             }}
             className={cn(
-              visualizacaoLista ? 'hidden' : 'flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border bg-white p-3 shadow-sm transition-colors duration-300',
+              'flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border bg-white p-3 shadow-sm transition-colors duration-300',
               flashId === itemAtual.produtoId
                 ? 'border-emerald-300 bg-emerald-50 ring-2 ring-emerald-300'
                 : completoAtual
@@ -556,6 +689,16 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
                 <span className="font-semibold">Código Adm.:</span>{' '}
                 {itemAtual.codigoAdm || itemAtual.codigo || itemAtual.codigoBarras || itemAtual.produtoId}
               </p>
+              {itemAtual.codigo ? (
+                <p>
+                  <span className="font-semibold">Cod Original:</span> {itemAtual.codigo}
+                </p>
+              ) : null}
+              {itemAtual.enderecoEstoque ? (
+                <p>
+                  <span className="font-semibold">Endereço:</span> {itemAtual.enderecoEstoque}
+                </p>
+              ) : null}
               {codigoBarrasProduto ? (
                 <p className="break-all">
                   <span className="font-semibold">Código de Barras:</span> {codigoBarrasProduto}
@@ -579,84 +722,77 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
               />
             </div>
 
-            <div className="mt-2 flex shrink-0 items-center justify-center gap-3">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => ajustarManual(itemAtual, -1)}
-                  disabled={itemAtual.quantidadeBipada <= 0}
-                  aria-label="Diminuir quantidade"
-                  className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200 text-slate-600 disabled:opacity-40"
-                >
-                  <Minus className="h-4 w-4" />
-                </button>
-                <span className="w-20 whitespace-nowrap text-center text-sm font-semibold text-slate-900">
-                  {itemAtual.quantidadeBipada} / {metaAtual}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => ajustarManual(itemAtual, 1)}
-                  disabled={itemAtual.quantidadeBipada >= metaAtual}
-                  aria-label="Aumentar quantidade"
-                  className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200 text-slate-600 disabled:opacity-40"
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
-              </div>
+            <div className="mt-2 flex shrink-0 items-center justify-center">
+              <span className="whitespace-nowrap text-center text-sm font-semibold text-slate-900">
+                {itemAtual.quantidadeBipada} / {metaAtual}
+              </span>
             </div>
 
-            {/* Bipagem manual: fallback colapsável — o coletor não tem
-                teclado físico e o teclado virtual cobre metade da tela */}
-            <div className="mt-2 shrink-0 border-t border-slate-100 pt-2">
-              {campoManualAberto ? (
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      data-manual-barcode="true"
-                      autoFocus
-                      value={codigoManual}
-                      onChange={(event) => setCodigoManual(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          handleManualSubmit();
-                        }
-                      }}
-                      placeholder="Digitar código"
-                      inputMode="numeric"
-                      className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm outline-none focus:border-primary focus:bg-white"
-                    />
-                  </div>
-                  <Button
-                    size="lg"
-                    onClick={handleManualSubmit}
-                    className="h-11 px-5"
-                    iconLeft={<Barcode className="h-5 w-5" />}
-                  >
-                    Bipar
-                  </Button>
-                  <button
-                    type="button"
-                    onClick={() => { campoManualAbertoRef.current = false; setCampoManualAberto(false); setTimeout(focarLeitor, 0); }}
-                    aria-label="Fechar digitação manual"
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-400"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => { campoManualAbertoRef.current = true; setCampoManualAberto(true); }}
-                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 text-xs font-semibold text-slate-500"
-                >
-                  <Keyboard className="h-4 w-4" />
-                  Digitar código
-                </button>
-              )}
-            </div>
+            {campoManualBipagem}
           </div>
+          </>
+          ) : (
+          /* Lista compacta: foto pequena, nome, marca · endereço · código
+             e contador. Toque na linha abre o card daquele produto. */
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
+              {itensOrdenados.map((item) => {
+                const meta = metaDoItem(item);
+                const status = statusDoItem(item);
+                return (
+                  <button
+                    key={item.produtoId}
+                    type="button"
+                    onClick={() => {
+                      setAtualId(item.produtoId);
+                      setModoVisualizacao('card');
+                    }}
+                    className={cn(
+                      'flex w-full shrink-0 items-center gap-3 rounded-2xl border bg-white p-2 text-left transition-colors duration-300',
+                      flashId === item.produtoId
+                        ? 'border-emerald-300 bg-emerald-50 ring-2 ring-emerald-300'
+                        : status === 'completo'
+                          ? 'border-emerald-200'
+                          : 'border-slate-200'
+                    )}
+                  >
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-100 bg-slate-50">
+                      {item.imagemUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={item.imagemUrl}
+                          alt={item.nome}
+                          className="h-full w-full object-contain"
+                        />
+                      ) : (
+                        <Package className="h-6 w-6 text-slate-300" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="line-clamp-2 text-xs font-bold text-slate-900">
+                        {item.nome}
+                      </p>
+                      <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                        {[item.marca, item.enderecoEstoque, item.codigoAdm || item.codigo]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <Badge variant={variantDoStatus(status)}>
+                        {rotuloStatus(status)}
+                      </Badge>
+                      <span className="text-xs font-semibold text-slate-900">
+                        {item.quantidadeBipada} / {meta}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            {campoManualBipagem}
+          </div>
+          )}
         </div>
       ) : null}
 
@@ -781,7 +917,6 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
             <ul className="mt-2 flex-1 divide-y divide-slate-100 overflow-y-auto px-5">
               {itensOrdenados.map((item) => {
                 const status = statusDoItem(item);
-                const alterado = alterados.has(item.produtoId);
                 return (
                   <li key={item.produtoId}>
                     <button
@@ -796,7 +931,6 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
                         <p className="truncate text-xs font-medium text-slate-700">{item.nome}</p>
                         <p className="text-[10px] text-slate-400">
                           {item.quantidadeBipada}/{metaDoItem(item)}
-                          {alterado ? ' · alterado manualmente' : ''}
                         </p>
                       </div>
                       <Badge variant={variantDoStatus(status)}>
@@ -813,10 +947,12 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
               })}
             </ul>
 
-            {!concluidoTotalmente && confirmandoFaltas && <div role="alertdialog" aria-label="Confirmar itens faltantes" className="mx-4 mt-3 animate-pulse rounded-xl border-2 border-rose-600 bg-rose-100 p-4 text-base text-rose-950 motion-reduce:animate-none">
-              <p className="text-lg font-extrabold">Atenção: faltam {totalPedido - totalBipado} unidades em {totais.incompletos + totais.pendentes} produtos!</p>
-              <p className="mt-2 font-semibold">Deseja finalizar a separação com esses itens faltando?</p>
-            </div>}
+            {!concluidoTotalmente && confirmandoFaltas && (
+              <div role="alertdialog" aria-label="Confirmar itens faltantes" className="mx-4 mt-3 animate-pulse rounded-xl border-2 border-rose-600 bg-rose-100 p-4 text-base text-rose-950 motion-reduce:animate-none">
+                <p className="text-lg font-extrabold">Atenção: faltam {totalPedido - totalBipado} unidades em {totais.incompletos + totais.pendentes} produtos!</p>
+                <p className="mt-2 font-semibold">Deseja finalizar a separação com esses itens faltando?</p>
+              </div>
+            )}
             <div className="flex gap-2 border-t border-slate-100 p-4">
               <button
                 type="button"

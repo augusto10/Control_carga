@@ -13,6 +13,7 @@ type PedidoLogisticaResponse = {
   pedido?: Record<string, unknown>;
   logistica?: {
     pedido?: Record<string, unknown>;
+    separacoes?: Array<Record<string, unknown>>;
     itens_separacoes?: Array<Record<string, unknown>>;
   } | null;
   error?: string;
@@ -45,14 +46,36 @@ function formatarDataHora(valor: string) {
     : data.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 }
 
-function montarItens(itensSeparacoes: Array<Record<string, unknown>>): ItemBipagem[] {
+function montarItens(
+  itensSeparacoes: Array<Record<string, unknown>>,
+  separacoes: Array<Record<string, unknown>> = []
+): ItemBipagem[] {
   const agrupados = new Map<string, ItemBipagem>();
+
+  // itens_separacoes do ERP traz separações de qualquer status (a query só
+  // exclui 'C' canceladas). A bipagem só enxerga a vigente: STATUS 'S'.
+  const vigentes = new Set<string>(
+    separacoes
+      .filter((s) => textoOu(s.STATUS ?? s.status, '').toUpperCase() === 'S')
+      .map((s) => textoOu(s.SEPARACAO_ID ?? s.separacao_id, ''))
+      .filter(Boolean)
+  );
+  const filtrarVigentes = vigentes.size > 0;
 
   itensSeparacoes.forEach((item) => {
     const produtoId = textoOu(item.PRODUTO_ID ?? item.produto_id ?? item.ITEM_ID, '');
     if (!produtoId) return;
 
-    const quantidade = numeroOu(item.QUANTIDADE ?? item.quantidade, 0);
+    const separacaoId = textoOu(item.SEPARACAO_ID ?? item.separacao_id, '');
+    if (filtrarVigentes && separacaoId && !vigentes.has(separacaoId)) return;
+
+    // Meta de bipagem: SALDO (o que ainda falta separar) quando informado;
+    // senão, QUANTIDADE total do item.
+    const saldo = numeroOu(item.SALDO ?? item.saldo, -1);
+    const quantidade =
+      saldo >= 0 ? saldo : numeroOu(item.QUANTIDADE ?? item.quantidade, 0);
+    if (quantidade <= 0) return;
+
     const existente = agrupados.get(produtoId);
 
     if (existente) {
@@ -68,6 +91,9 @@ function montarItens(itensSeparacoes: Array<Record<string, unknown>>): ItemBipag
         textoOu(item.CODIGO_BARRAS_CAIXA_FECHADA ?? item.codigo_barras_caixa_fechada, null) || null,
       quantidadeCaixaFechada:
         numeroOu(item.QUANTIDADE_CAIXA_FECHADA ?? item.quantidade_caixa_fechada, 0) || null,
+      // Endereço vem do catálogo (enderecos_estoque do /completo), aplicado no
+      // enriquecimento — itens_separacoes não traz mais esse dado. Sem fallback.
+      enderecoEstoque: null,
       nome: textoOu(item.PRODUTO_NOME ?? item.produto_nome, `Produto ${produtoId}`),
       quantidadePedida: quantidade,
       quantidadeBipada: 0,
@@ -105,7 +131,9 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
           return;
         }
 
-        const response = await fetch(`/api/pedidos/${pedidoId}/logistica`, {
+        // Escopo enxuto: a bipagem só precisa de pedido + separacoes +
+        // itens_separacoes — o ERP pula entregas, pendências e notas.
+        const response = await fetch(`/api/pedidos/${pedidoId}/logistica?escopo=separacao`, {
           headers: { accept: 'application/json' },
         });
         const data: PedidoLogisticaResponse = await response.json();
@@ -113,7 +141,7 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
           throw new Error(data.error || 'Falha ao carregar o pedido.');
         }
 
-        const pedido = data.pedido || {};
+        const pedido = data.pedido ?? data.logistica?.pedido ?? {};
 
         // Localidade do header = cidade de entrega, mesmo campo usado pela
         // fila do totem para priorizar regiões restritas
@@ -133,8 +161,20 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
           ) ||
           null;
 
+        // Separação vigente: preferência pela 'S' (em separação). O endpoint
+        // só exclui separações 'C' dos itens — 'G'/'R' (baixadas, entrega
+        // gerada) vêm junto e são filtradas em montarItens.
+        const separacoes = Array.isArray(data.logistica?.separacoes)
+          ? data.logistica!.separacoes
+          : [];
+        const vigente =
+          separacoes.find((s) => textoOu(s.STATUS, '') === 'S') ??
+          separacoes.find((s) => textoOu(s.STATUS, '') === 'A') ??
+          null;
+
         setResumo({
           pedidoId: Number(pedidoId),
+          separacaoId: numeroOu(vigente?.SEPARACAO_ID ?? vigente?.separacao_id, 0) || null,
           clienteNome: textoOu(pedido.CLIENTE_NOME ?? pedido.cliente_nome, null) || null,
           nomeFantasia: textoOu(pedido.NOME_FANTASIA ?? pedido.nome_fantasia, null) || null,
           localNome,
@@ -146,7 +186,7 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
           ? (data.logistica?.itens_separacoes as Array<Record<string, unknown>>)
           : [];
 
-        const montados = montarItens(itensSeparacoes);
+        const montados = montarItens(itensSeparacoes, separacoes);
 
         // Restaura o progresso bipado salvo localmente (recarga da página,
         // suspensão do Android no coletor). Quantidades salvas são limitadas
@@ -214,6 +254,9 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
           pedido100: concluidoTotalmente,
           itens: itens.map((item) => ({
             produtoId: item.produtoId,
+            codigoAdm: item.codigoAdm ?? null,
+            codigoBarras:
+              item.codigoBarras ?? item.codigoBarrasProduto ?? item.codigo ?? null,
             quantidadePedida: item.quantidadePedida,
             quantidadeBipada: item.quantidadeBipada,
           })),
@@ -256,6 +299,9 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-sm font-bold text-slate-900">
             Pedido #{pedidoId}
+            {resumo?.separacaoId ? (
+              <span className="font-medium text-slate-500"> · Sep. #{resumo.separacaoId}</span>
+            ) : null}
           </h1>
           {resumo ? (
             <>

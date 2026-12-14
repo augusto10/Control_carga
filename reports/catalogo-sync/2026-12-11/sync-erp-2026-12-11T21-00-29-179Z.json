@@ -1,0 +1,57 @@
+{
+  "generatedAt": "2026-12-11T21:00:29.179Z",
+  "baseUrl": "http://ec2-15-229-152-29.sa-east-1.compute.amazonaws.com",
+  "companyId": "1",
+  "summary": {
+    "listed": 100,
+    "added": 0,
+    "changed": 3,
+    "unchanged": 3,
+    "removalCandidates": 1,
+    "failed": 0
+  },
+  "added": [],
+  "changed": [
+    {
+      "id": "11916",
+      "name": "ADAPT FILTRO ESPIGAO C/ PROLONG 1/2 X 1/4\" CR",
+      "changes": [
+        {
+          "field": "Atualização",
+          "before": "2026-09-25T19:56:29.510Z",
+          "after": "2026-06-01T00:18:46"
+        }
+      ]
+    },
+    {
+      "id": "4110",
+      "name": "ESPACADOR JUNTAPISO 2.0MM PCT C/ 100UN",
+      "changes": [
+        {
+          "field": "Atualização",
+          "before": "2026-12-02T00:18:45",
+          "after": "2026-12-10T00:18:45"
+        }
+      ]
+    },
+    {
+      "id": "2767",
+      "name": "ESPATULA ACO CABO PLAST 6.4CM",
+      "changes": [
+        {
+          "field": "Atualização",
+          "before": "2026-12-01T00:18:46",
+          "after": "2026-12-09T10:45:37"
+        }
+      ]
+    }
+  ],
+  "removalCandidates": [
+    {
+      "id": "9828",
+      "name": "GANCHO SEM BUCHA S-06MM PCT C/ 100UN",
+      "reason": "produto nao atendeu mais aos criterios da sincronizacao"
+    }
+  ],
+  "failed": []
+}
