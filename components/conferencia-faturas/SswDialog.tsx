@@ -25,7 +25,8 @@ export default function SswDialog({ open, onClose, onImported }: { open: boolean
             if (cancel.current) break;
             const invoice = invoices[i]; setProgress(`${label}: fatura ${invoice.number} (${i+1}/${invoices.length})`);
             try {
-              const result = await auditRequest<{ created: number }>('/ssw', { ...input, invoice: invoice.number });
+              const result = await auditRequest<{ created: number; queued: number }>('/ssw', { ...input, invoice: invoice.number });
+              add(label + ' / ' + invoice.number + ': notas pendentes serao processadas automaticamente no servidor.');
               created += result.created; add(`${label} / ${invoice.number}: ${result.created ? `${result.created} CTRCs importados` : 'já atualizada'}.`);
             } catch (e) { add(`${label} / ${invoice.number}: ${(e as Error).message}`); }
           }
@@ -37,6 +38,7 @@ export default function SswDialog({ open, onClose, onImported }: { open: boolean
   return <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
     <DialogTitle>Buscar faturas no SSW</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt:1 }}>
       <Typography variant="body2">Consulta faturas emitidas no período, liquidadas e em aberto, e importa seus CTRCs. Conclua a entrada de cada transportadora no navegador SSW de integração quando solicitado.</Typography>
+      <Typography variant="body2" color="text.secondary">Para receber novas faturas automaticamente, a transportadora precisa habilitar o envio pelo WebService SSW e cadastrar a URL de integração e as credenciais do sistema. Esta busca pelo portal depende da sessão autenticada.</Typography>
       <TextField select label="Transportadora" value={carrier} disabled={busy} onChange={e=>setCarrier(e.target.value as Carrier | '')}><MenuItem value="">Todas</MenuItem>{CARRIERS.map(c=><MenuItem key={c} value={c}>{CARRIER_LABELS[c]}</MenuItem>)}</TextField>
       <TextField label="CNPJ sacado (loja)" value={payer} disabled={busy} onChange={e=>setPayer(e.target.value)} inputProps={{ maxLength:18 }} />
       <Stack direction="row" spacing={2}><TextField fullWidth type="date" label="Emissão inicial da fatura" InputLabelProps={{shrink:true}} value={start} disabled={busy} onChange={e=>setStart(e.target.value)} /><TextField fullWidth type="date" label="Emissão final da fatura" InputLabelProps={{shrink:true}} value={end} disabled={busy} onChange={e=>setEnd(e.target.value)} /></Stack>

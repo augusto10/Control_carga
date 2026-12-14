@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { normalizeSantriNote, selectFreightNote } from '../lib/conferencia-faturas/santri';
+import type { NoteSnapshot } from '../lib/conferencia-faturas/types';
+const note: NoteSnapshot = { number: '123', series: '1', issuer: '12345678000100', key: null, date: '2026-11-13', weight: 10, valueCents: 10000, source: 'santri' };
+const ref = { number: '000123', series: null, issuer: null, key: null, date: '2026-11-14' };
+assert.equal(selectFreightNote(ref, [note]).note, note);
+assert.equal(selectFreightNote(ref, [note, {...note, series: '2'}]).ambiguous, true);
+assert.equal(selectFreightNote({...ref, series: '2'}, [note]).note, null);
+assert.equal(selectFreightNote({...ref, key: 'outra'}, [note]).note, null);
+const key = '352611' + '28867081000140' + '55' + '001' + '000113063' + '1000000000';
+assert.equal(key.length, 44);
+assert.equal(normalizeSantriNote({ IDENTIFICACAO_NFE: key, CNPJ_CPF: '44722158000140' }).issuer, '28867081000140');
+assert.equal(normalizeSantriNote({ CNPJ_CPF: '44722158000140' }).issuer, null);
+console.log('Busca de notas sem dependencia da data do CTRC: OK');

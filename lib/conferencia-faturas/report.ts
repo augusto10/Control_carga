@@ -5,13 +5,8 @@ import { CARRIER_LABELS } from './types';
 import type { NoteSnapshot } from './types';
 import { normalizeSantriNote, matchSantriNote } from './santri';
 export function normalize(value: unknown): string { return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase(); }
-export function resolveDestinationUf(city: string, uf: string): string {
-  const normalizedUf = normalize(uf);
-  if (normalizedUf) return normalizedUf;
-  const normalizedCity = normalize(city);
-  if (/(^|\b)(BRASILIA|GAMA|SANTA MARIA|SAMAMBAIA|RIACHO FUNDO|SOBRADINHO|RECANTO DAS EMAS|TAGUATINGA|CEILANDIA|PLANALTINA|GUARA|AGUAS CLARAS|NUCLEO BANDEIRANTE|BRAZLANDIA|PARANOA|ITAPOA|CANDANGOLANDIA|SUDOESTE|OCTOGONAL|LAGO NORTE|LAGO SUL)(\b|$)/.test(normalizedCity)) return 'DF';
-  return '';
-}
+import { resolveDestinationUf } from './destination';
+export { resolveDestinationUf } from './destination';
 export function attachErpNotesToFreightDocuments(documents: FreightDocument[], erpNotes: Record<string, unknown>[]) {
   const byNumber = new Map<string, Record<string, unknown>[]>();
   for (const raw of erpNotes) {
@@ -63,7 +58,7 @@ export function filterDocuments(documents: FreightDocument[], f: Filters = {}): 
     return (!f.carrier || d.carrier === f.carrier)
       && (!f.invoice || normalize(d.invoice).includes(normalize(f.invoice)))
       && (!f.search || normalize([d.ctrc, d.cte, ...d.refs.map(ref => ref.number), ...d.notes.map(note => note.number)].join(' ')).includes(normalize(f.search)))
-      && (!f.destination || normalize(`${d.city} ${d.uf}`).includes(normalize(f.destination)))
+      && (!f.destination || (['GO', 'DF'].includes(f.destination.toUpperCase()) ? d.uf.toUpperCase() === f.destination.toUpperCase() : normalize(`${d.city} ${d.uf}`).includes(normalize(f.destination))))
       && (!f.status || evaluation.status === f.status)
       && (!f.kind || evaluation.kind === f.kind || d.historicalKind === f.kind);
   });
@@ -95,5 +90,11 @@ export function chartData(documents: FreightDocument[]) {
     const invoices = summary.invoices.filter(i => i.carrier === carrier), calculable = invoices.reduce((s, i) => s + i.calculable, 0), count = invoices.reduce((s, i) => s + i.count, 0);
     return { label: `${CARRIER_LABELS[carrier]} (${calculable}/${count} calculáveis)`, value: invoices.reduce((s, i) => s + i.differenceCents, 0) };
   });
-  return { carriers: group(d => CARRIER_LABELS[d.carrier], true), months: group(d => d.emissionDate?.slice(0, 7) || 'Sem data', true), kinds: group(d => d.evaluation?.kind || 'Não classificado', false), differences };
+  const kindCarrier = new Map<string, { kind: string; carrier: string; count: number; amountCents: number }>();
+  for (const d of documents) {
+    const kind = d.evaluation?.kind || 'Não classificado', carrier = CARRIER_LABELS[d.carrier], id = `${kind}|${carrier}`;
+    const item = kindCarrier.get(id) || { kind, carrier, count: 0, amountCents: 0 };
+    item.count++; item.amountCents += d.amountCents; kindCarrier.set(id, item);
+  }
+  return { carriers: group(d => CARRIER_LABELS[d.carrier], true), months: group(d => d.emissionDate?.slice(0, 7) || 'Sem data', true), kinds: group(d => d.evaluation?.kind || 'Não classificado', false), kindCarrier: [...kindCarrier.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.carrier.localeCompare(b.carrier)), differences };
 }

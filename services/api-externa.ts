@@ -1087,7 +1087,8 @@ class APIExternaService {
     end: string,
     username: string,
     password: string,
-    maxRegistros = 20000
+    maxRegistros = 20000,
+    deadline = Number.POSITIVE_INFINITY
   ): Promise<Record<string, any>[] | null> {
     if (!await this.ensureAuthenticated(username, password)) return null;
     const from = new Date(`${start}T00:00:00Z`), to = new Date(`${end}T00:00:00Z`);
@@ -1098,6 +1099,7 @@ class APIExternaService {
     for (let day = from; day <= to; day = new Date(day.getTime() + 86400000)) {
       let dayCount = 0;
       for (let offset = 0; offset < maxRegistros; offset += 500) {
+        if (Date.now() + 21000 >= deadline) throw new Error('Consulta ERP excedeu o tempo reservado; tente novamente.');
         const response = await this.apiInstance.get<ConsultaNotasFiscaisResponse>('/api/v1/notas-fiscais/completas', {
           params: { ano: day.getUTCFullYear(), mes: day.getUTCMonth() + 1, dia: day.getUTCDate(), limit: 500, offset }, timeout: 20000,
         });
@@ -1105,7 +1107,7 @@ class APIExternaService {
         notes.push(...response.data.data); dayCount += response.data.data.length;
         if (offset + response.data.data.length >= response.data.total) break;
         if (!response.data.data.length) throw new Error('Paginação incompleta ao consultar notas do ERP.');
-        if (dayCount > maxRegistros) throw new Error('O período selecionado excedeu o limite seguro de notas ERP. Reduza o período.');
+        if (offset + 500 >= maxRegistros) throw new Error('O periodo selecionado excedeu o limite seguro de notas ERP. Reduza o periodo.');
       }
     }
     return notes;

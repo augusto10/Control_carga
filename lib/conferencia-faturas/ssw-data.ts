@@ -1,3 +1,4 @@
+import { resolveDestinationUf } from './destination';
 import { createHash } from 'crypto';
 import { evaluateDocument } from './calculate';
 import type { Carrier, FreightDocument, ImportPreview } from './types';
@@ -38,7 +39,7 @@ export function buildSswPreview(carrier: Carrier, detail: SswDetails): ImportPre
       return { number: n.replace(/^0+(?=\d)/, ''), series: null, issuer: null, key: null };
     });
     const d: FreightDocument = { id: `${carrier}|${detail.invoice}|${r[0]}`, carrier, invoice: detail.invoice, ctrc: r[0],
-      cte: /^0+$/.test(r[1]) ? '' : r[1], emissionDate: sswDate(r[2]), dueDate: sswDate(detail.dueDate), city: r[4], uf: '',
+      cte: /^0+$/.test(r[1]) ? '' : r[1], emissionDate: sswDate(r[2]), dueDate: sswDate(detail.dueDate), city: r[4], uf: resolveDestinationUf(r[4], ''),
       amountCents: Math.round(sswNumber(r[7]) * 100), transportWeight: sswNumber(r[6]), realWeight: null, transportMerchandiseCents: null,
       refs, notes: [], historicalKind: null, historicalValidation: null, historicalFormulas: {}, extras: {},
       source: { filename, sheet: 'SSW 104', row: i + 1, origin: 'ssw', invoiceEmissionDate: sswDate(detail.emissionDate), payer: detail.payer },

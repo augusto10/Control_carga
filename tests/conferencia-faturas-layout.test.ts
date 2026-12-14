@@ -36,4 +36,14 @@ const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2
 const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 assert.ok(dateInputs.some(input => input.includes(`value="${monthStart}"`)), 'a página deve iniciar no primeiro dia do mês atual');
 assert.ok(dateInputs.some(input => input.includes(`value="${today}"`)), 'a página deve iniciar até a data de hoje');
+assert.ok(html.includes('Referências DF / GO'), 'as tabelas devem estar acessíveis por aba');
+assert.ok(html.indexOf('>Situação<') < html.indexOf('>Fatura / transportadora / emissão<'), 'a situação deve aparecer na primeira coluna');
+const ReferenceTables = require('../components/conferencia-faturas/ReferenceTables').default;
+const referenceHtml = renderToStaticMarkup(React.createElement(ReferenceTables));
+assert.equal((referenceHtml.match(/<table\b/g) || []).length, 2, 'renderizar uma tabela para cada UF');
+for (const label of ['Referências de frete DF', 'Referências de frete GO', 'Accert', 'Expresso Goiás', 'Detafra', 'Zanuello', 'Principal', 'Alternativa']) assert.ok(referenceHtml.includes(label), label);
+const FreightStatus = require('../components/conferencia-faturas/FreightStatus').default;
+assert.ok(renderToStaticMarkup(React.createElement(FreightStatus, { status: 'CONFORME_REFERENCIA' })).includes('Valor conferido'));
+assert.ok(renderToStaticMarkup(React.createElement(FreightStatus, { status: 'DIVERGENTE' })).includes('Valor divergente'));
+assert.ok(renderToStaticMarkup(React.createElement(FreightStatus, { status: 'PENDENTE_REGRA' })).includes('Pendente de regra'));
 console.log('Layout: um menu, um cabeçalho, um título, aviso removido e filtro inicial do mês até hoje OK');
