@@ -115,7 +115,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
         
         // Se estiver na página de login, redireciona para a página apropriada
         if (router.pathname === '/login') {
-          const redirectPath = response.data.user.tipo === USER_TYPES.ADMIN ? '/admin' : '/';
+          const redirectPath =
+            response.data.user.tipo === USER_TYPES.ADMIN
+              ? '/admin'
+              : response.data.user.tipo === USER_TYPES.SEPARADOR
+                ? '/separador'
+                : '/';
           console.log(`[AuthContext] Redirecionando para ${redirectPath}...`);
           router.push(redirectPath);
         }
@@ -238,6 +243,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
           redirectPath = '/admin';
           break;
         case 'SEPARADOR':
+          redirectPath = '/separador';
+          break;
         case 'CONFERENTE':
         case 'AUDITOR':
         case 'GERENTE':

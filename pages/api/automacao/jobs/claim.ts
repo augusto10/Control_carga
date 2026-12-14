@@ -7,6 +7,7 @@ import {
 import { sincronizarPedidoDoJob } from '@/lib/separacao-job-sync';
 
 const JOB_TYPE_SEPARACAO = 'IMPRIMIR_LISTA_SEPARACAO';
+const JOB_TYPE_CONCLUIR_SEPARACAO = 'CONCLUIR_SEPARACAO';
 
 /**
  * POST /api/automacao/jobs/claim
@@ -55,16 +56,17 @@ async function handler(req: AgentAuthenticatedRequest, res: NextApiResponse) {
     });
 
     // Jobs que esgotaram tentativas viram FAILED aqui (sem passar pelo
-    // complete do agente) — sincronizamos o Pedidos desses jobs para o
-    // pedido voltar à fila como FALHA_AUTOMACAO.
+    // complete do agente) — sincronizamos o Pedidos desses jobs:
+    // IMPRIMIR_LISTA_SEPARACAO volta à fila (FALHA_AUTOMACAO) e
+    // CONCLUIR_SEPARACAO volta a EM_SEPARACAO para retry na central.
     const expirados = await automationPrisma.job.findMany({
       where: {
         status: 'RUNNING',
         lastHeartbeatAt: { lt: limiteHeartbeat },
         attempts: { gte: MAX_TENTATIVAS_JOB },
-        type: JOB_TYPE_SEPARACAO,
+        type: { in: [JOB_TYPE_SEPARACAO, JOB_TYPE_CONCLUIR_SEPARACAO] },
       },
-      select: { id: true },
+      select: { id: true, type: true },
     });
     await automationPrisma.job.updateMany({
       where: {
@@ -79,7 +81,11 @@ async function handler(req: AgentAuthenticatedRequest, res: NextApiResponse) {
       },
     });
     for (const expirado of expirados) {
-      await sincronizarPedidoDoJob(expirado.id, false);
+      await sincronizarPedidoDoJob(
+        expirado.id,
+        false,
+        expirado.type === JOB_TYPE_CONCLUIR_SEPARACAO ? 'EM_SEPARACAO' : 'FALHA_AUTOMACAO'
+      );
     }
 
     // st agora = new Date();

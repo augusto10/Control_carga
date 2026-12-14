@@ -8,6 +8,18 @@
   }
 }
 
+/* Altura do viewport visível: dvh acompanha a barra de URL do navegador
+   (100vh = large viewport, maior que a tela visível no celular, o que gera
+   pan/scroll). vh fica como fallback para WebViews sem suporte a dvh. */
+.app-viewport-h {
+  height: 100vh;
+}
+@supports (height: 100dvh) {
+  .app-viewport-h {
+    height: 100dvh;
+  }
+}
+
 @layer components {
   .card-shadow {
     @apply shadow-soft border border-slate-200/60;

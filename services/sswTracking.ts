@@ -1,8 +1,10 @@
-import { trackingDanfe } from './sswClient';
+import { trackingDanfe, trackingPorRemetente } from './sswClient';
 import { trackingPortalByNotaFiscal } from './sswPortalClient';
+import { resolveCachedSswTracking } from './sswPersistentCache';
+import { sswTrackingRepository } from './sswTrackingRepository';
 
 /**
- * Ocorrencia normalizada de rastreio (portal SSW ou tracking DANFE).
+ * Ocorrencia normalizada de rastreio (WebAPI SSW ou portal).
  * Usada no Rastrear Pedidos para exibir TODAS as ocorrencias da entrega.
  */
 export type SswTrackingOccurrence = {
@@ -32,7 +34,15 @@ export type SswTrackingResult = {
   receiverName: string | null;
   photoUrl: string | null;
   occurrences: SswTrackingOccurrence[];
-  source: 'trackingdanfe' | 'ssw_portal' | 'trackingdanfe+ssw_portal' | null;
+  source:
+    | 'trackingdanfe'
+    | 'tracking'
+    | 'ssw_portal'
+    | 'trackingdanfe+ssw_portal'
+    | 'tracking+ssw_portal'
+    | 'tracking+trackingdanfe'
+    | 'tracking+trackingdanfe+ssw_portal'
+    | null;
 };
 
 export function isSswOccurrenceDelivered(event: SswTrackingOccurrence): boolean {
@@ -277,7 +287,12 @@ function normalizeOccurrence(event: Record<string, unknown>): SswTrackingOccurre
       event.complemento,
       event.COMPLEMENTO
     ),
-    ocorrenciaSsw: pickString(event.ocorrencia_ssw, event.OCORRENCIA_SSW),
+    ocorrenciaSsw: pickString(
+      event.ocorrencia_ssw,
+      event.OCORRENCIA_SSW,
+      event.codigo_ocorrencia,
+      event.CODIGO_OCORRENCIA
+    ),
     usuario: pickString(event.usuario, event.USUARIO),
     detalhe: pickString(event.detalhe, event.DETALHE),
     documentos: pickString(event.documentos, event.DOCUMENTOS),
@@ -402,12 +417,11 @@ function parseTracking(
 
 
 /**
- * Consulta o rastreio usando o mesmo codigo do "Acompanhar Entregas" (solucoes):
- * portal SSW (Situacao do CTRC) + fallback/merge tracking DANFE.
+ * Consulta o rastreio pela WebAPI SSW e complementa com o portal quando disponível.
  * Retorna todas as ocorrencias do rastreio sem as restricoes usadas no
  * acompanhamento-entregas (que limita o tracking as 20 notas mais recentes).
  */
-export async function fetchMergedTracking(input: {
+async function fetchLiveMergedTracking(input: {
   chave: string;
   numeroNota?: string | null;
   transportadora?: string | null;
@@ -473,24 +487,84 @@ export async function fetchMergedTracking(input: {
     source = 'trackingdanfe';
   }
 
-  if (!payload) {
-    const errorMessage =
-      (danfeError instanceof Error ? danfeError.message : null) ||
-      (portalError instanceof Error ? portalError.message : null) ||
-      'Nao foi possivel consultar o rastreio';
+  let result = payload ? parseTracking(payload, source) : null;
+  let senderError: unknown = null;
 
-    return {
-      found: false,
-      delivered: false,
-      status: null,
-      message: errorMessage,
-      deliveredAt: null,
-      receiverName: null,
-      photoUrl: null,
-      occurrences: [],
-      source,
-    };
+  if (!result?.found || (result.delivered && !result.photoUrl)) {
+    try {
+      const senderPayload = await trackingPorRemetente(chave);
+      if (senderPayload.success !== true) {
+        throw new Error(
+          'SSW não confirmou o rastreamento por remetente'
+        );
+      }
+
+      const senderResult = parseTracking(senderPayload, 'tracking');
+      if (!result?.found && senderResult.found) {
+        return senderResult;
+      }
+      if (result?.found && senderResult.photoUrl && !result.photoUrl) {
+        const combinedSource: SswTrackingResult['source'] =
+          result.source === 'trackingdanfe+ssw_portal'
+            ? 'tracking+trackingdanfe+ssw_portal'
+            : result.source === 'ssw_portal'
+              ? 'tracking+ssw_portal'
+              : 'tracking+trackingdanfe';
+        result = {
+          ...result,
+          delivered: result.delivered || senderResult.delivered,
+          deliveredAt: result.deliveredAt || senderResult.deliveredAt,
+          receiverName: result.receiverName || senderResult.receiverName,
+          photoUrl: senderResult.photoUrl,
+          source: combinedSource,
+        };
+      }
+      if (!result) result = senderResult;
+    } catch (error) {
+      senderError = error;
+      console.warn('[SSW] Falha na API de rastreamento por remetente:', error);
+    }
   }
 
-  return parseTracking(payload, source);
+  if (result) {
+    if (!result.found && senderError instanceof Error) {
+      return { ...result, message: senderError.message };
+    }
+    return result;
+  }
+
+  return {
+    found: false,
+    delivered: false,
+    status: null,
+    message:
+      (danfeError instanceof Error ? danfeError.message : null) ||
+      (portalError instanceof Error ? portalError.message : null) ||
+      (senderError instanceof Error ? senderError.message : null) ||
+      'Nao foi possivel consultar o rastreio',
+    deliveredAt: null,
+    receiverName: null,
+    photoUrl: null,
+    occurrences: [],
+    source,
+  };
+}
+
+export async function fetchMergedTracking(input: {
+  chave: string;
+  numeroNota?: string | null;
+  transportadora?: string | null;
+  forceRefresh?: boolean;
+}): Promise<SswTrackingResult> {
+  const chave = input.chave.replace(/\D/g, '');
+  if (chave.length !== 44) {
+    throw new Error('Chave de NF-e invalida para rastreamento SSW');
+  }
+
+  return resolveCachedSswTracking(
+    chave,
+    sswTrackingRepository,
+    () => fetchLiveMergedTracking({ ...input, chave }),
+    input.forceRefresh,
+  );
 }

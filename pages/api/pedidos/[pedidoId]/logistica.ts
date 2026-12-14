@@ -1,13 +1,12 @@
 import { buscarLogisticaAtual } from '@/lib/pedido-logistica-atual';
 import prisma from '@/lib/prisma';
 import type { NextApiRequest, NextApiResponse } from 'next';
+import { hasControlPedidosAccess } from '@/lib/control-pedidos-share-access';
 import { apiExternaService } from '@/services/api-externa';
 import { fetchMergedTracking } from '@/services/sswTracking';
 import { buscarPrazoDaRota, type RotaPrazoEntrega } from '@/lib/rota-prazo-entrega';
 
 const PEDIDO_LOGISTICA_CACHE_TTL_MS = 60_000;
-const SSW_TRACKING_CACHE_TTL_MS = 30 * 60_000;
-const SSW_TRACKING_CACHE_VERSION = 'all-occurrences-v2';
 
 type PedidoLogisticaResponse = {
   pedido: Record<string, any>;
@@ -38,7 +37,6 @@ const pedidoLogisticaCache = new Map<
     payload: PedidoLogisticaResponse;
   }
 >();
-const sswOnlyCache = new Map<string, { expiresAt: number; payload: NonNullable<PedidoLogisticaResponse['ssw']> }>();
 
 const pickString = (...values: Array<unknown>) => {
   for (const value of values) {
@@ -137,6 +135,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: 'Metodo nao permitido' });
   }
 
+  const sswOnly = String(req.query.sswOnly || '') === '1';
+  if (!sswOnly && !hasControlPedidosAccess(req.cookies)) {
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    return res.status(401).json({ error: 'Acesso nao autorizado' });
+  }
+
   const { pedidoId } = req.query;
   const id = Array.isArray(pedidoId) ? pedidoId[0] : pedidoId;
 
@@ -144,7 +148,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'pedidoId e obrigatorio' });
   }
 
-  const sswOnly = String(req.query.sswOnly || '') === '1';
   const chaveNfeInformada = pickChaveNfe(Array.isArray(req.query.chaveNfe) ? req.query.chaveNfe[0] : req.query.chaveNfe);
   const numeroNotaInformado = pickString(Array.isArray(req.query.numeroNota) ? req.query.numeroNota[0] : req.query.numeroNota);
   const transportadoraInformada = pickString(Array.isArray(req.query.transportadora) ? req.query.transportadora[0] : req.query.transportadora);
@@ -175,12 +178,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       } });
     }
 
-    const sswCacheKey = `${SSW_TRACKING_CACHE_VERSION}:${chaveNfe}:${numeroNotaInformado || ''}:${transportadoraInformada || ''}`;
-    const cachedSsw = sswOnlyCache.get(sswCacheKey);
-    if (cachedSsw && cachedSsw.expiresAt > Date.now()) {
-      return res.status(200).json({ ssw: cachedSsw.payload });
-    }
-
     try {
       const tracking = await fetchMergedTracking({
         chave: chaveNfe,
@@ -203,7 +200,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           dominio: occurrence.dominio || null,
         })),
       };
-      sswOnlyCache.set(sswCacheKey, { expiresAt: Date.now() + SSW_TRACKING_CACHE_TTL_MS, payload });
       return res.status(200).json({ ssw: payload });
     } catch {
       return res.status(200).json({ ssw: {
@@ -224,6 +220,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (!username || !password) {
     return res.status(500).json({ error: 'Credenciais da API externa nao configuradas' });
+  }
+
+  if (String(req.query.erpOnly || '') === '1') {
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    try {
+      const [logistica, pedido] = await Promise.all([
+        apiExternaService.buscarPedidoLogistica(id, username, password, 8_000),
+        apiExternaService.buscarPedidoPorId(id, username, password),
+      ]);
+      if (!logistica && !pedido) {
+        return res.status(404).json({ error: 'Pedido nao encontrado no ERP' });
+      }
+      return res.status(200).json({
+        pedido: pedido || {},
+        logistica,
+        confirmacaoDisponivel: Boolean(logistica),
+      });
+    } catch (error) {
+      console.error(`[Pedido Logistica] Falha ao confirmar devolucao no ERP para o pedido ${id}:`, error);
+      return res.status(503).json({ error: 'Nao foi possivel confirmar o status do pedido no ERP' });
+    }
   }
 
   const cacheKey = `${id}:${chaveNfeInformada || ''}:${numeroNotaInformado || ''}:${transportadoraInformada || ''}`;
