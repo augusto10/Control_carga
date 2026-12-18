@@ -15,7 +15,7 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
         id: true,
         pedidoId: true,
         dataAssociacao: true,
-        jobId: true,
+        jobIds: true,
         usuario: {
           select: { id: true, nome: true },
         },

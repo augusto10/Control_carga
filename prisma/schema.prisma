@@ -114,13 +114,14 @@ model Pedidos {
   usuarioId      String                // Separador responsável (usuário logado que associou)
   usuario        Usuario               @relation(fields: [usuarioId], references: [id])
   status         StatusPedidoSeparacao @default(EM_SEPARACAO)
-  jobId          String?               // Job criado no banco de automação
+  jobIds         String[]              @default([]) // Ledger de todos os jobs criados no banco de automação (estado detalhado na tabela Job)
   dataAssociacao DateTime              @default(now())
   dataFim        DateTime?
 
   @@index([status, dataAssociacao])
   @@index([usuarioId, status])
   @@index([pedidoId])
+  @@index([jobIds], type: Gin)
 }
 
 model AuditoriaAcesso {

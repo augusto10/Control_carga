@@ -6,9 +6,6 @@ import {
 } from '@/lib/middleware/withAgentAuth';
 import { sincronizarPedidoDoJob } from '@/lib/separacao-job-sync';
 
-const JOB_TYPE_SEPARACAO = 'IMPRIMIR_LISTA_SEPARACAO';
-const JOB_TYPE_CONCLUIR_SEPARACAO = 'CONCLUIR_SEPARACAO';
-
 /**
  * POST /api/automacao/jobs/[id]/complete
  *
@@ -52,8 +49,8 @@ async function handler(req: AgentAuthenticatedRequest, res: NextApiResponse) {
 
   try {
     // Tipo e payload necessários antes do update: updateMany não retorna o
-    // registro. O pedidoId do payload serve de fallback para localizar o
-    // Pedidos quando `jobId` divergiu (jobs CONCLUIR_SEPARACAO duplicados).
+    // registro. `pedidosId` localiza a linha exata; `pedidoId` é fallback
+    // para jobs legados criados antes do ledger jobIds.
     const jobAtual = await automationPrisma.job.findUnique({
       where: { id },
       select: { type: true, payload: true },
@@ -76,17 +73,22 @@ async function handler(req: AgentAuthenticatedRequest, res: NextApiResponse) {
       });
     }
 
-    // Reflete o resultado no Pedidos do banco principal:
-    // sucesso → FINALIZADO; falha → FALHA_AUTOMACAO (pedido volta à fila),
-    // exceto CONCLUIR_SEPARACAO que volta a EM_SEPARACAO para retry na central.
-    const payloadPedidoId = Number((jobAtual?.payload as { pedidoId?: unknown })?.pedidoId);
-    const pedidoId = Number.isInteger(payloadPedidoId) ? payloadPedidoId : undefined;
+    // Reflete o resultado no Pedidos do banco principal conforme a matriz
+    // por tipo (ver separacao-job-sync): só CONCLUIR_SEPARACAO finaliza.
+    const payload = jobAtual?.payload as
+      | { pedidoId?: unknown; pedidosId?: unknown }
+      | null
+      | undefined;
+    const payloadPedidoId = Number(payload?.pedidoId);
 
-    if (jobAtual?.type === JOB_TYPE_SEPARACAO) {
-      await sincronizarPedidoDoJob(id, success, 'FALHA_AUTOMACAO', pedidoId);
-    } else if (jobAtual?.type === JOB_TYPE_CONCLUIR_SEPARACAO) {
-      await sincronizarPedidoDoJob(id, success, 'EM_SEPARACAO', pedidoId);
-    }
+    await sincronizarPedidoDoJob({
+      jobId: id,
+      tipo: jobAtual?.type,
+      sucesso: success,
+      pedidosId:
+        typeof payload?.pedidosId === 'string' ? payload.pedidosId : undefined,
+      pedidoId: Number.isInteger(payloadPedidoId) ? payloadPedidoId : undefined,
+    });
 
     return res.status(200).json({ success: true });
   } catch (error) {

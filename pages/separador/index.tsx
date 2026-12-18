@@ -3,10 +3,12 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock3,
   Loader2,
   PackageSearch,
+  Printer,
   RefreshCw,
   ScanBarcode,
 } from 'lucide-react';
@@ -14,12 +16,20 @@ import { useAuth } from '@/contexts/AuthContext';
 import { USER_TYPES } from '@/types/auth-types';
 import type { TipoUsuario } from '@prisma/client';
 
+type FalhaJob = {
+  tipo: string;
+  errorMessage: string | null;
+  em: string | null;
+};
+
 type SeparacaoAtual = {
   id: string;
   pedidoId: number;
   status: string;
   dataAssociacao: string;
   finalizando: boolean;
+  aguardandoImpressao: boolean;
+  ultimaFalha: FalhaJob | null;
 };
 
 type SeparacaoHistorico = {
@@ -92,20 +102,21 @@ function CentralSeparadorContent() {
     void carregar();
   }, [carregar]);
 
-  // Enquanto a conclusão rola no ERP, polling silencioso para o pedido
-  // "cair" sozinho da separação atual para o histórico.
+  // Enquanto a impressão ou a conclusão rola no ERP, polling silencioso
+  // para a tela destravar sozinha quando o job encerrar.
+  const aguardandoAutomacao = Boolean(atual?.finalizando || atual?.aguardandoImpressao);
   useEffect(() => {
     if (pollRef.current) {
       clearInterval(pollRef.current);
       pollRef.current = null;
     }
-    if (atual?.finalizando) {
+    if (aguardandoAutomacao) {
       pollRef.current = setInterval(() => void carregar(true), POLL_FINALIZANDO_MS);
     }
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
     };
-  }, [atual?.finalizando, carregar]);
+  }, [aguardandoAutomacao, carregar]);
 
   const primeiroNome = user?.nome?.trim().split(' ')[0];
   // Compara dia no fuso local do separador (dataFim vem em UTC).
@@ -182,6 +193,11 @@ function CentralSeparadorContent() {
                       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-300" />
                       Finalizando no ERP
                     </span>
+                  ) : atual.aguardandoImpressao ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold">
+                      <Printer className="h-3 w-3 animate-pulse" />
+                      Imprimindo lista
+                    </span>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold">
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
@@ -207,6 +223,11 @@ function CentralSeparadorContent() {
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Aguardando confirmação do ERP...
                   </div>
+                ) : atual.aguardandoImpressao ? (
+                  <div className="flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-medium text-blue-100">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Imprimindo lista de separação...
+                  </div>
                 ) : (
                   <Link href={`/separador/${atual.pedidoId}`} className="block">
                     <button
@@ -219,6 +240,21 @@ function CentralSeparadorContent() {
                   </Link>
                 )}
               </div>
+
+              {/* Última falha de automação: a linha segue EM_SEPARACAO para
+                  retry manual — o motivo vem do Job.errorMessage. */}
+              {atual.ultimaFalha && !atual.finalizando && !atual.aguardandoImpressao ? (
+                <div className="flex items-start gap-2 border-t border-white/10 bg-rose-500/20 px-4 py-2.5">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-200" />
+                  <p className="text-xs font-medium text-rose-100">
+                    Falha na última automação
+                    {atual.ultimaFalha.errorMessage
+                      ? `: ${atual.ultimaFalha.errorMessage}`
+                      : '.'}{' '}
+                    Tente concluir de novo.
+                  </p>
+                </div>
+              ) : null}
             </section>
           ) : (
             <section className="rounded-3xl border-2 border-dashed border-slate-200 bg-white px-6 py-10 text-center">
@@ -251,26 +287,42 @@ function CentralSeparadorContent() {
               </p>
             ) : (
               <ul>
-                {historico.map((item, index) => (
-                  <li
-                    key={item.id}
-                    className={`flex items-center gap-3 px-4 py-3.5 ${
-                      index > 0 ? 'border-t border-slate-100' : ''
-                    }`}
-                  >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50">
-                      <CheckCircle2 className="h-5 w-5 text-emerald-500" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold text-slate-800">
-                        #{item.pedidoId}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-xs font-medium text-slate-400">
-                      {formatarDataHora(item.dataFim)}
-                    </span>
-                  </li>
-                ))}
+                {historico.map((item, index) => {
+                  const falhaAutomacao = item.status === 'FALHA_AUTOMACAO';
+                  return (
+                    <li
+                      key={item.id}
+                      className={`flex items-center gap-3 px-4 py-3.5 ${
+                        index > 0 ? 'border-t border-slate-100' : ''
+                      }`}
+                    >
+                      <span
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                          falhaAutomacao ? 'bg-amber-50' : 'bg-emerald-50'
+                        }`}
+                      >
+                        {falhaAutomacao ? (
+                          <AlertTriangle className="h-5 w-5 text-amber-500" />
+                        ) : (
+                          <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-bold text-slate-800">
+                          #{item.pedidoId}
+                        </p>
+                        {falhaAutomacao ? (
+                          <p className="truncate text-[11px] font-medium text-amber-600">
+                            Falha na automação — voltou à fila
+                          </p>
+                        ) : null}
+                      </div>
+                      <span className="shrink-0 text-xs font-medium text-slate-400">
+                        {formatarDataHora(item.dataFim)}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

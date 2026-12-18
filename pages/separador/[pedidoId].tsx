@@ -1,13 +1,14 @@
 import Head from 'next/head';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
-import { ArrowLeft } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle2, Loader2, X } from 'lucide-react';
 import { BipagemSequencial } from '@/components/separacao/BipagemSequencial';
 import { USER_TYPES } from '@/types/auth-types';
 import type { TipoUsuario } from '@prisma/client';
 import type { ItemBipagem, ResumoPedidoBipagem } from '@/types/bipagem';
 import { aplicarCodigosCatalogo, enriquecerItensComCodigosCatalogo } from '@/lib/bipagem-catalogo';
 import { chaveBipagemLocal, lerBipagemLocal, limparBipagemLocal, salvarBipagemLocal } from '@/lib/bipagem-local';
+import { cn } from '@/utils/cn';
 
 type PedidoLogisticaResponse = {
   pedido?: Record<string, unknown>;
@@ -21,7 +22,11 @@ type PedidoLogisticaResponse = {
 
 type CentralResponse = {
   success: boolean;
-  atual?: { pedidoId: number; finalizando?: boolean } | null;
+  atual?: {
+    pedidoId: number;
+    finalizando?: boolean;
+    aguardandoImpressao?: boolean;
+  } | null;
 };
 
 function textoOu<T extends string | null>(valor: unknown, fallback: T): string | T {
@@ -103,6 +108,9 @@ function montarItens(
   return Array.from(agrupados.values());
 }
 
+// Ordem do grid da rotina do ERP: alfabética por nome do produto.
+const collatorNome = new Intl.Collator('pt-BR', { sensitivity: 'base' });
+
 function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
   const router = useRouter();
   const [resumo, setResumo] = useState<ResumoPedidoBipagem | null>(null);
@@ -110,9 +118,16 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [concluindo, setConcluindo] = useState(false);
+  // Alteração de quantidade: pendentes marcadas na tela (produtoId →
+  // total encontrado) e o job ALTERAR_QTD_ITENS_SEPARACAO em andamento.
+  const [alteracoesPendentes, setAlteracoesPendentes] = useState<Record<string, number>>({});
+  const [alterandoQuantidade, setAlterandoQuantidade] = useState(false);
+  const [alteracaoErro, setAlteracaoErro] = useState<string | null>(null);
+  const [alteracaoSucesso, setAlteracaoSucesso] = useState<string[] | null>(null);
+  // Modal do job em execução: pode ser minimizada — o ícone flutuante reabre.
+  const [modalAlteracaoAberta, setModalAlteracaoAberta] = useState(false);
 
-  useEffect(() => {
-    async function carregar() {
+  async function carregar() {
       try {
         setLoading(true);
         setErro(null);
@@ -126,9 +141,28 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
         if (!central.ok) {
           throw new Error('Falha ao verificar sua separação atual.');
         }
-        if (centralData.atual?.pedidoId !== Number(pedidoId)) {
+        // Gate: sem a lista impressa no ERP não há bipagem — a central
+        // mostra "Imprimindo lista..." até o job concluir.
+        if (
+          centralData.atual?.pedidoId !== Number(pedidoId) ||
+          centralData.atual.aguardandoImpressao
+        ) {
           router.replace('/separador');
           return;
+        }
+
+        // Recuperação de reload: se um job de alteração de quantidade já
+        // está na fila/processando, a tela entra direto no loading do job.
+        const alteracaoResp = await fetch(
+          `/api/separador/alterar-itens?pedidoId=${pedidoId}`,
+          { headers: { accept: 'application/json' } }
+        );
+        if (alteracaoResp.ok) {
+          const alteracaoData = await alteracaoResp.json();
+          const statusJob = alteracaoData?.job?.status as string | undefined;
+          if (statusJob === 'QUEUED' || statusJob === 'RUNNING') {
+            setAlterandoQuantidade(true);
+          }
         }
 
         // Escopo enxuto: a bipagem só precisa de pedido + separacoes +
@@ -216,7 +250,9 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
       }
     }
 
+  useEffect(() => {
     void carregar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pedidoId, router]);
 
   // Persiste cada alteração de bipagem: se o coletor recarregar, suspender ou
@@ -230,6 +266,11 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
     salvarBipagemLocal(chaveBipagemLocal(pedidoId), quantidades);
   }, [itens, pedidoId]);
 
+  // Snapshot dos itens para o resumo de sucesso (nomes e metas antigas)
+  // sem depender de closures dentro do polling.
+  const itensRef2 = useRef(itens);
+  itensRef2.current = itens;
+
   const concluidoTotalmente = useMemo(() => {
     if (itens.length === 0) return false;
     return itens.every((item) => item.quantidadeBipada >= item.quantidadePedida);
@@ -240,6 +281,127 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
       atual.map((item) => (item.produtoId === produtoId ? { ...item, quantidadeBipada: quantidade } : item))
     );
   }
+
+  // Marca/remove uma alteração pendente (total encontrado). null remove.
+  function registrarAlteracao(produtoId: string, quantidade: number | null) {
+    setAlteracaoSucesso(null);
+    setAlteracaoErro(null);
+    setAlteracoesPendentes((atual) => {
+      const proximas = { ...atual };
+      if (quantidade == null) delete proximas[produtoId];
+      else proximas[produtoId] = quantidade;
+      return proximas;
+    });
+  }
+
+  // Envia todas as alterações agrupadas num job ALTERAR_QTD_ITENS_SEPARACAO.
+  // A partir daqui a tela fica em loading até o ERP confirmar.
+  // `posicao` é a linha 1-based no grid do ERP, que ordena os itens
+  // somente por nome do produto — o agente a usa como anti-duplicata.
+  async function enviarAlteracoes() {
+    const pendentes = Object.entries(alteracoesPendentes);
+    if (pendentes.length === 0) return;
+    const posicoesErp = new Map(
+      [...itens]
+        .sort((a, b) => collatorNome.compare(a.nome, b.nome))
+        .map((item, indice) => [item.produtoId, indice + 1])
+    );
+    try {
+      setErro(null);
+      setAlteracaoErro(null);
+      setAlteracaoSucesso(null);
+      const response = await fetch('/api/separador/alterar-itens', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pedidoId: Number(pedidoId),
+          itens: pendentes.map(([produtoId, novaQuantidade]) => {
+            const item = itens.find((i) => i.produtoId === produtoId);
+            return {
+              produto: item?.codigoAdm ?? produtoId,
+              novaQuantidade,
+              posicao: posicoesErp.get(produtoId),
+              qtdAtual: item?.quantidadePedida,
+            };
+          }),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || 'Falha ao enviar as alterações.');
+      }
+      setAlterandoQuantidade(true);
+    } catch (error) {
+      const mensagem = error instanceof Error ? error.message : 'Falha ao enviar as alterações.';
+      setAlteracaoErro(mensagem);
+    }
+  }
+
+  // Polling do job de alteração: SUCCESS → recarrega os itens (o ERP já
+  // aplicou a nova quantidade, que volta via SALDO) e libera o concluir;
+  // FAILED → mostra o erro e mantém as pendências para reenvio.
+  useEffect(() => {
+    if (!alterandoQuantidade) return;
+    let cancelado = false;
+    const inicio = Date.now();
+
+    async function verificar() {
+      try {
+        const resp = await fetch(`/api/separador/alterar-itens?pedidoId=${pedidoId}`, {
+          headers: { accept: 'application/json' },
+        });
+        const data = await resp.json().catch(() => ({}));
+        const status = data?.job?.status as string | undefined;
+        if (cancelado) return;
+
+        if (status === 'QUEUED' || status === 'RUNNING') {
+          if (Date.now() - inicio > 3 * 60 * 1000) {
+            setAlterandoQuantidade(false);
+            setAlteracaoErro('A alteração demorou demais. Verifique o job no painel e tente de novo.');
+            return;
+          }
+          setTimeout(verificar, 2000);
+          return;
+        }
+
+        setAlterandoQuantidade(false);
+        if (status === 'SUCCESS') {
+          const resumo = Object.entries(alteracoesPendentes).map(([produtoId, nova]) => {
+            const item = itensRef2.current.find((i) => i.produtoId === produtoId);
+            return `${item?.nome ?? produtoId}: ${item?.quantidadePedida ?? '?'} → ${nova}`;
+          });
+          setAlteracoesPendentes({});
+          setAlteracaoErro(null);
+          setAlteracaoSucesso(resumo);
+          await carregar();
+        } else if (status === 'FAILED' || status === 'CANCELLED') {
+          setAlteracaoSucesso(null);
+          setAlteracaoErro(
+            data?.job?.errorMessage || 'A automação de alteração falhou. Ajuste e tente de novo.'
+          );
+        }
+      } catch {
+        if (!cancelado) setTimeout(verificar, 3000); // rede instável: tenta de novo
+      }
+    }
+
+    void verificar();
+    return () => {
+      cancelado = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alterandoQuantidade, pedidoId]);
+
+  // Abre a modal quando a automação inicia; ela permanece aberta
+  // exibindo o resultado até o usuário fechar. Se estava minimizada
+  // quando o job terminou, reabre para mostrar sucesso/erro.
+  useEffect(() => {
+    if (alterandoQuantidade) setModalAlteracaoAberta(true);
+  }, [alterandoQuantidade]);
+
+  useEffect(() => {
+    if (alteracaoSucesso || alteracaoErro) setModalAlteracaoAberta(true);
+  }, [alteracaoSucesso, alteracaoErro]);
 
   async function concluirSeparacao() {
     try {
@@ -359,9 +521,98 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
             onAlterarQuantidade={alterarQuantidade}
             onConcluir={concluirSeparacao}
             concluindo={concluindo}
+            alteracoesPendentes={alteracoesPendentes}
+            onRegistrarAlteracao={registrarAlteracao}
+            onEnviarAlteracoes={enviarAlteracoes}
+            alterandoQuantidade={alterandoQuantidade}
           />
         )}
       </div>
+
+      {/* Ícone flutuante: reabre a modal/painel da alteração — spinner
+          enquanto o job roda, check/alerta com o último resultado. */}
+      {!modalAlteracaoAberta && (alterandoQuantidade || alteracaoSucesso || alteracaoErro) ? (
+        <button
+          type="button"
+          onClick={() => setModalAlteracaoAberta(true)}
+          className={cn(
+            'fixed bottom-20 right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border bg-white shadow-lg',
+            alterandoQuantidade
+              ? 'border-primary/20 text-primary'
+              : alteracaoSucesso
+                ? 'border-emerald-200 text-emerald-500'
+                : 'border-rose-200 text-rose-500'
+          )}
+          title="Alteração de quantidades"
+          aria-label="Ver alteração de quantidades"
+        >
+          {alterandoQuantidade ? (
+            <Loader2 className="h-6 w-6 animate-spin" />
+          ) : alteracaoSucesso ? (
+            <CheckCircle2 className="h-6 w-6" />
+          ) : (
+            <AlertCircle className="h-6 w-6" />
+          )}
+        </button>
+      ) : null}
+
+      {/* Modal do job ALTERAR_QTD_ITENS_SEPARACAO: progresso + resultado. */}
+      {modalAlteracaoAberta && (alterandoQuantidade || alteracaoSucesso || alteracaoErro) ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div
+            className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-xl"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Alteração de quantidades"
+          >
+            <div className="flex items-start justify-between">
+              <p className="text-sm font-bold text-slate-800">
+                {alterandoQuantidade
+                  ? 'Alterando quantidades no ERP'
+                  : alteracaoSucesso
+                    ? 'Quantidades atualizadas no ERP'
+                    : 'Falha na alteração de quantidades'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setModalAlteracaoAberta(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                title={alterandoQuantidade ? 'Minimizar' : 'Fechar'}
+                aria-label={alterandoQuantidade ? 'Minimizar' : 'Fechar'}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-4 flex flex-col items-center gap-3">
+              {alterandoQuantidade ? (
+                <>
+                  <Loader2 className="h-10 w-10 animate-spin text-primary" />
+                  <p className="text-center text-xs text-slate-400">
+                    Aguarde a confirmação da automação. Você pode minimizar e
+                    continuar visualizando a separação.
+                  </p>
+                </>
+              ) : alteracaoSucesso ? (
+                <>
+                  <CheckCircle2 className="h-10 w-10 text-emerald-500" />
+                  <ul className="w-full space-y-1 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800">
+                    {alteracaoSucesso.map((linha) => (
+                      <li key={linha}>{linha}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <>
+                  <AlertCircle className="h-10 w-10 text-rose-500" />
+                  <p className="w-full rounded-xl border border-rose-200 bg-rose-50 p-3 text-center text-xs font-medium text-rose-700">
+                    {alteracaoErro}
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
