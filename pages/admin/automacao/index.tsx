@@ -44,6 +44,8 @@ interface Job {
   startedAt: string | null;
   lastHeartbeatAt: string | null;
   finishedAt: string | null;
+  pedidoId: number | null;
+  pedidosId: string | null;
   agent: { id: string; agentCode: string; name: string } | null;
 }
 
@@ -65,6 +67,22 @@ const STATUS_FILTER_OPTIONS: Array<{ value: '' | JobStatus; label: string }> = [
   { value: 'FAILED', label: 'Falhou' },
   { value: 'CANCELLED', label: 'Cancelado' },
 ];
+
+const TYPE_FILTER_OPTIONS = [
+  { value: '', label: 'Todos os tipos' },
+  { value: 'IMPRIMIR_LISTA_SEPARACAO', label: 'Imprimir lista' },
+  { value: 'CONCLUIR_SEPARACAO', label: 'Concluir separação' },
+  { value: 'ALTERAR_QTD_ITENS_SEPARACAO', label: 'Alteração de itens' },
+];
+
+function duracaoEntre(inicio: string | null, fim: string | null) {
+  if (!inicio || !fim) return '—';
+  const ms = new Date(fim).getTime() - new Date(inicio).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
+  const minutos = Math.floor(ms / 60_000);
+  return `${minutos}min ${Math.round((ms % 60_000) / 1000)}s`;
+}
 
 const formatDateTime = (value: string | null) =>
   value ? new Date(value).toLocaleString('pt-BR') : '—';
@@ -368,6 +386,11 @@ function JobsTab() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'' | JobStatus>('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [pedidoFilter, setPedidoFilter] = useState('');
+  const [pedidoFiltroAtivo, setPedidoFiltroAtivo] = useState('');
+  const [detalhe, setDetalhe] = useState<Job | null>(null);
+  const [reenfileirando, setReenfileirando] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -376,10 +399,17 @@ function JobsTab() {
   const loadingMoreRef = useRef(false);
 
   const fetchJobs = useCallback(
-    async (cursor: string | null, status: '' | JobStatus) => {
+    async (
+      cursor: string | null,
+      status: '' | JobStatus,
+      type: string,
+      pedidoId: string
+    ) => {
       const params = new URLSearchParams();
       if (cursor) params.set('cursor', cursor);
       if (status) params.set('status', status);
+      if (type) params.set('type', type);
+      if (pedidoId) params.set('pedidoId', pedidoId);
       const res = await fetch(`/api/admin/automacao/jobs?${params.toString()}`, {
         credentials: 'include',
       });
@@ -393,7 +423,7 @@ function JobsTab() {
     try {
       setLoading(true);
       setError(null);
-      const data = await fetchJobs(null, statusFilter);
+      const data = await fetchJobs(null, statusFilter, typeFilter, pedidoFiltroAtivo);
       setJobs(data.jobs);
       setNextCursor(data.nextCursor);
       nextCursorRef.current = data.nextCursor;
@@ -403,14 +433,19 @@ function JobsTab() {
     } finally {
       setLoading(false);
     }
-  }, [fetchJobs, statusFilter]);
+  }, [fetchJobs, statusFilter, typeFilter, pedidoFiltroAtivo]);
 
   const loadMore = useCallback(async () => {
     if (loadingMoreRef.current || !nextCursorRef.current) return;
     try {
       loadingMoreRef.current = true;
       setLoadingMore(true);
-      const data = await fetchJobs(nextCursorRef.current, statusFilter);
+      const data = await fetchJobs(
+        nextCursorRef.current,
+        statusFilter,
+        typeFilter,
+        pedidoFiltroAtivo
+      );
       setJobs((prev) => [...prev, ...data.jobs]);
       setNextCursor(data.nextCursor);
       nextCursorRef.current = data.nextCursor;
@@ -420,7 +455,29 @@ function JobsTab() {
       loadingMoreRef.current = false;
       setLoadingMore(false);
     }
-  }, [fetchJobs, statusFilter]);
+  }, [fetchJobs, statusFilter, typeFilter, pedidoFiltroAtivo]);
+
+  const aplicarFiltroPedido = () => setPedidoFiltroAtivo(pedidoFilter.trim());
+
+  const handleReenqueue = async (job: Job) => {
+    try {
+      setReenfileirando(true);
+      const res = await fetch(`/api/admin/automacao/jobs/${job.id}/reenqueue`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || 'Falha ao reenfileirar');
+      setJobs((prev) =>
+        prev.map((j) => (j.id === job.id ? { ...j, status: 'QUEUED' } : j))
+      );
+      setDetalhe((d) => (d?.id === job.id ? { ...d, status: 'QUEUED' } : d));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao reenfileirar job.');
+    } finally {
+      setReenfileirando(false);
+    }
+  };
 
   useEffect(() => {
     nextCursorRef.current = null;
@@ -449,7 +506,16 @@ function JobsTab() {
           </div>
           <h2 className="text-lg font-bold text-slate-800">Jobs de automação</h2>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="h-8 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary/50"
+          >
+            {TYPE_FILTER_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as '' | JobStatus)}
@@ -459,6 +525,20 @@ function JobsTab() {
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
           </select>
+          <input
+            type="text"
+            inputMode="numeric"
+            value={pedidoFilter}
+            onChange={(e) => setPedidoFilter(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') aplicarFiltroPedido();
+            }}
+            placeholder="Pedido #"
+            className="h-8 w-28 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary/50"
+          />
+          <Button variant="outline" size="sm" onClick={aplicarFiltroPedido} className="bg-white">
+            Filtrar
+          </Button>
           <Button variant="outline" size="sm" onClick={loadInitial} disabled={loading} className="bg-white">
             <RefreshCw size={14} className={cn('mr-2', loading && 'animate-spin')} />
             Atualizar
@@ -492,6 +572,7 @@ function JobsTab() {
                   <tr className="border-b border-slate-100 bg-slate-50/50 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
                     <th className="px-6 py-3">Tipo</th>
                     <th className="px-6 py-3">Status</th>
+                    <th className="px-6 py-3">Pedido</th>
                     <th className="px-6 py-3">Agent</th>
                     <th className="px-6 py-3 text-center">Tentativas</th>
                     <th className="px-6 py-3">Criado em</th>
@@ -503,7 +584,11 @@ function JobsTab() {
                   {jobs.map((job) => {
                     const meta = JOB_STATUS_META[job.status] ?? JOB_STATUS_META.QUEUED;
                     return (
-                      <tr key={job.id} className="hover:bg-slate-50/60 transition-colors">
+                      <tr
+                        key={job.id}
+                        className="hover:bg-slate-50/60 transition-colors cursor-pointer"
+                        onClick={() => setDetalhe(job)}
+                      >
                         <td className="px-6 py-4">
                           <code className="text-xs font-mono font-semibold text-slate-700 bg-slate-50 border border-slate-100 rounded-md px-2 py-1">
                             {job.type}
@@ -516,6 +601,15 @@ function JobsTab() {
                             )}
                             {meta.label}
                           </Badge>
+                        </td>
+                        <td className="px-6 py-4">
+                          {job.pedidoId ? (
+                            <span className="font-semibold text-slate-700">
+                              #{job.pedidoId}
+                            </span>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
                         </td>
                         <td className="px-6 py-4 text-slate-500">
                           {job.agent ? job.agent.agentCode : '—'}
@@ -564,6 +658,95 @@ function JobsTab() {
           </>
         )}
       </Card>
+
+      {/* Detalhe do job: payload, resultado, erro e linha do tempo */}
+      <Modal
+        isOpen={!!detalhe}
+        onClose={() => setDetalhe(null)}
+        title={detalhe ? `Job ${detalhe.type}` : 'Detalhe do job'}
+        footer={
+          detalhe && (detalhe.status === 'FAILED' || detalhe.status === 'CANCELLED') ? (
+            <Button onClick={() => handleReenqueue(detalhe)} loading={reenfileirando}>
+              Reenfileirar job
+            </Button>
+          ) : undefined
+        }
+      >
+        {detalhe ? (
+          <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Status</p>
+                <Badge variant={JOB_STATUS_META[detalhe.status].variant}>
+                  {JOB_STATUS_META[detalhe.status].label}
+                </Badge>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Tentativas</p>
+                <p className="font-semibold text-slate-800">{detalhe.attempts}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Pedido</p>
+                <p className="font-semibold text-slate-800">
+                  {detalhe.pedidoId ? `#${detalhe.pedidoId}` : '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Agent</p>
+                <p className="font-semibold text-slate-800">
+                  {detalhe.agent?.agentCode ?? '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Criado em</p>
+                <p className="text-slate-700">{formatDateTime(detalhe.createdAt)}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Iniciado em</p>
+                <p className="text-slate-700">{formatDateTime(detalhe.startedAt)}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Finalizado em</p>
+                <p className="text-slate-700">{formatDateTime(detalhe.finishedAt)}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Duração</p>
+                <p className="text-slate-700">
+                  {duracaoEntre(detalhe.startedAt, detalhe.finishedAt)}
+                </p>
+              </div>
+            </div>
+
+            {detalhe.errorMessage ? (
+              <div className="flex gap-2 rounded-xl border border-rose-100 bg-rose-50 p-3">
+                <AlertCircle size={16} className="mt-0.5 shrink-0 text-rose-600" />
+                <p className="text-xs text-rose-700">{detalhe.errorMessage}</p>
+              </div>
+            ) : null}
+
+            <div>
+              <p className="mb-1 text-xs font-semibold uppercase text-slate-400">Payload</p>
+              <pre className="max-h-40 overflow-auto rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+                {JSON.stringify(detalhe.payload, null, 2)}
+              </pre>
+            </div>
+
+            {detalhe.result != null ? (
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-400">Resultado</p>
+                <pre className="max-h-40 overflow-auto rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+                  {JSON.stringify(detalhe.result, null, 2)}
+                </pre>
+              </div>
+            ) : null}
+
+            <p className="text-[11px] text-slate-400">
+              Último heartbeat: {formatDateTime(detalhe.lastHeartbeatAt)} · ID {detalhe.id}
+              {detalhe.pedidosId ? ` · Pedidos ${detalhe.pedidosId}` : ''}
+            </p>
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }

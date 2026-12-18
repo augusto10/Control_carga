@@ -1,9 +1,11 @@
 import type { NextApiResponse } from 'next';
 import { withAuth, AuthenticatedRequest } from '@/lib/middleware/withAuth';
-import automationPrisma from '@/lib/automation-prisma';
 import prisma from '@/lib/prisma';
-
-const JOB_TYPE = 'CONCLUIR_SEPARACAO';
+import {
+  criarJobSeparacao,
+  ERRO_JOB_EM_ANDAMENTO,
+  JOB_TYPES,
+} from '@/lib/separacao-jobs';
 
 type ItemBipagemPayload = {
   produtoId: string;
@@ -24,9 +26,9 @@ type ConcluirSeparacaoBody = {
  *
  * O separador conclui a bipagem na central (/separador/[pedidoId]).
  * Enfileira um job CONCLUIR_SEPARACAO para o agente confirmar no ERP e
- * vincula o jobId ao `Pedidos` — que permanece EM_SEPARACAO até o agente
- * reportar sucesso (sincronizarPedidoDoJob). Falha do job volta a
- * EM_SEPARACAO com jobId limpo para nova tentativa.
+ * registra o id no ledger `Pedidos.jobIds` — que permanece EM_SEPARACAO até
+ * o agente reportar sucesso (sincronizarPedidoDoJob). Falha do job mantém
+ * EM_SEPARACAO para nova tentativa pela central.
  */
 async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
@@ -43,7 +45,7 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
     // Só o dono da separação ativa pode concluí-la.
     const ativa = await prisma.pedidos.findFirst({
       where: { pedidoId, usuarioId: req.user.id, status: 'EM_SEPARACAO' },
-      select: { id: true, jobId: true },
+      select: { id: true },
     });
     if (!ativa) {
       return res.status(404).json({
@@ -64,25 +66,6 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
       });
     }
 
-    // Idempotência: clique duplo/retry não pode criar um segundo job — senão
-    // o agente executa o mais antigo enquanto Pedidos.jobId aponta para o
-    // mais novo, e a sincronização no complete não localiza o registro.
-    if (ativa.jobId) {
-      const jobExistente = await automationPrisma.job.findUnique({
-        where: { id: ativa.jobId },
-        select: { id: true, type: true, status: true },
-      });
-      if (
-        jobExistente?.type === JOB_TYPE &&
-        (jobExistente.status === 'QUEUED' || jobExistente.status === 'RUNNING')
-      ) {
-        return res.status(200).json({
-          success: true,
-          job: { id: jobExistente.id, type: jobExistente.type, status: jobExistente.status },
-        });
-      }
-    }
-
     // Itens separados para o agente do ERP: codigoAdm (fallback: código de
     // barras, depois produtoId) + quantidade efetivamente bipada.
     const produtos = (Array.isArray(body.itens) ? body.itens : [])
@@ -93,23 +76,25 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
       }))
       .filter((produto) => produto.codigoAdm.length > 0);
 
-    const job = await automationPrisma.job.create({
-      data: {
-        type: JOB_TYPE,
-        payload: {
-          pedidoId,
-          admCodigoSeparador: usuario.codigoAdm,
-          admSenhaSeparador: usuario.senhaAdm,
-          produtos,
-        },
-      },
-      select: { id: true, type: true, status: true },
-    });
-
-    await prisma.pedidos.update({
-      where: { id: ativa.id },
-      data: { jobId: job.id },
-    });
+    // O helper resolve a idempotência (clique duplo devolve o job ativo do
+    // mesmo tipo) e bloqueia se outro tipo de job está ativo na linha
+    // (ex.: IMPRIMIR_LISTA_SEPARACAO ainda na fila).
+    let job: { id: string; type: string; status: string };
+    try {
+      ({ job } = await criarJobSeparacao(ativa.id, JOB_TYPES.CONCLUIR_SEPARACAO, {
+        admCodigoSeparador: usuario.codigoAdm,
+        admSenhaSeparador: usuario.senhaAdm,
+        produtos,
+      }));
+    } catch (erroJob) {
+      if (erroJob instanceof Error && erroJob.message === ERRO_JOB_EM_ANDAMENTO) {
+        return res.status(409).json({
+          success: false,
+          message: 'Automação em andamento para este pedido. Aguarde e tente de novo.',
+        });
+      }
+      throw erroJob;
+    }
 
     // Registra quem separou e se o pedido ficou 100% bipado (conferência usa depois).
     const numeroPedido = String(pedidoId);

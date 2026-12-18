@@ -5,9 +5,7 @@ import {
   withAgentAuth,
 } from '@/lib/middleware/withAgentAuth';
 import { sincronizarPedidoDoJob } from '@/lib/separacao-job-sync';
-
-const JOB_TYPE_SEPARACAO = 'IMPRIMIR_LISTA_SEPARACAO';
-const JOB_TYPE_CONCLUIR_SEPARACAO = 'CONCLUIR_SEPARACAO';
+import { JOB_TYPES } from '@/lib/separacao-jobs';
 
 /**
  * POST /api/automacao/jobs/claim
@@ -56,15 +54,15 @@ async function handler(req: AgentAuthenticatedRequest, res: NextApiResponse) {
     });
 
     // Jobs que esgotaram tentativas viram FAILED aqui (sem passar pelo
-    // complete do agente) — sincronizamos o Pedidos desses jobs:
-    // IMPRIMIR_LISTA_SEPARACAO volta à fila (FALHA_AUTOMACAO) e
-    // CONCLUIR_SEPARACAO volta a EM_SEPARACAO para retry na central.
+    // complete do agente) — sincronizamos o Pedidos conforme a matriz por
+    // tipo: IMPRIMIR_LISTA_SEPARACAO → FALHA_AUTOMACAO (volta à fila),
+    // CONCLUIR_SEPARACAO → segue EM_SEPARACAO para retry na central.
     const expirados = await automationPrisma.job.findMany({
       where: {
         status: 'RUNNING',
         lastHeartbeatAt: { lt: limiteHeartbeat },
         attempts: { gte: MAX_TENTATIVAS_JOB },
-        type: { in: [JOB_TYPE_SEPARACAO, JOB_TYPE_CONCLUIR_SEPARACAO] },
+        type: { in: [...Object.values(JOB_TYPES)] },
       },
       select: { id: true, type: true, payload: true },
     });
@@ -81,18 +79,20 @@ async function handler(req: AgentAuthenticatedRequest, res: NextApiResponse) {
       },
     });
     for (const expirado of expirados) {
-      const expiradoPedidoId = Number(
-        (expirado.payload as { pedidoId?: unknown })?.pedidoId
-      );
-      await sincronizarPedidoDoJob(
-        expirado.id,
-        false,
-        expirado.type === JOB_TYPE_CONCLUIR_SEPARACAO ? 'EM_SEPARACAO' : 'FALHA_AUTOMACAO',
-        Number.isInteger(expiradoPedidoId) ? expiradoPedidoId : undefined
-      );
+      const payload = expirado.payload as
+        | { pedidoId?: unknown; pedidosId?: unknown }
+        | null
+        | undefined;
+      const expiradoPedidoId = Number(payload?.pedidoId);
+      await sincronizarPedidoDoJob({
+        jobId: expirado.id,
+        tipo: expirado.type,
+        sucesso: false,
+        pedidosId:
+          typeof payload?.pedidosId === 'string' ? payload.pedidosId : undefined,
+        pedidoId: Number.isInteger(expiradoPedidoId) ? expiradoPedidoId : undefined,
+      });
     }
-
-    // st agora = new Date();
 
     // Claim atômico: se outro agent vencer a corrida, tenta o próximo candidato
     for (let tentativa = 0; tentativa < MAX_TENTATIVAS_CLAIM; tentativa++) {

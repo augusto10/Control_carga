@@ -1,10 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import prisma from '@/lib/prisma';
-import automationPrisma from '@/lib/automation-prisma';
 import { calcularFilaSeparacao } from '@/lib/separacao-fila';
 import { validarTokenAgenteBiometria } from '@/lib/biometria-agent-auth';
-
-const JOB_TYPE = 'IMPRIMIR_LISTA_SEPARACAO';
+import { criarJobSeparacao, JOB_TYPES } from '@/lib/separacao-jobs';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
@@ -89,22 +87,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     try {
-      const job = await automationPrisma.job.create({
-        data: {
-          type: JOB_TYPE,
-          payload: {
-            pedidoId: proximo.pedidoId,
-            admCodigoSeparador: usuario.codigoAdm,
-            admSenhaSeparador: usuario.senhaAdm,
-          },
-        },
-        select: { id: true, type: true, status: true },
-      });
-
-      await prisma.pedidos.update({
-        where: { id: associacao.id },
-        data: { jobId: job.id },
-      });
+      const { job } = await criarJobSeparacao(
+        associacao.id,
+        JOB_TYPES.IMPRIMIR_LISTA_SEPARACAO,
+        {
+          admCodigoSeparador: usuario.codigoAdm,
+          admSenhaSeparador: usuario.senhaAdm,
+        }
+      );
 
       return res.status(201).json({
         success: true,

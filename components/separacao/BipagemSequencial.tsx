@@ -23,6 +23,14 @@ interface BipagemSequencialProps {
   onAlterarQuantidade: (produtoId: string, quantidade: number) => void;
   onConcluir: () => void;
   concluindo: boolean;
+  // Alterações de quantidade (total encontrado) pendentes de envio ao ERP.
+  alteracoesPendentes: Record<string, number>;
+  // quantidade null = remover a alteração pendente do item.
+  onRegistrarAlteracao: (produtoId: string, quantidade: number | null) => void;
+  onEnviarAlteracoes: () => void;
+  // Job ALTERAR_QTD_ITENS_SEPARACAO em andamento: bloqueia nova alteração e a
+  // conclusão até o ERP confirmar.
+  alterandoQuantidade: boolean;
 }
 
 function normalizarCodigo(valor: string) {
@@ -89,7 +97,16 @@ function bloquearInsercaoExterna(event: React.FormEvent<HTMLInputElement>, apena
   return externo;
 }
 
-export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, concluindo }: BipagemSequencialProps) {
+export function BipagemSequencial({
+  itens,
+  onAlterarQuantidade,
+  onConcluir,
+  concluindo,
+  alteracoesPendentes,
+  onRegistrarAlteracao,
+  onEnviarAlteracoes,
+  alterandoQuantidade,
+}: BipagemSequencialProps) {
   const itensOrdenados = useMemo(() => ordenarItens(itens), [itens]);
 
   // Navegação por produtoId (não por índice): o re-sort ao chegar a marca do
@@ -110,6 +127,11 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
   const [confirmandoFaltas, setConfirmandoFaltas] = useState(false);
   const [revisaoVisivel, setRevisaoVisivel] = useState(false);
   const [imagemExpandida, setImagemExpandida] = useState(false);
+  // Bottom sheet de alteração de quantidade: o separador digita o total
+  // encontrado por produto e acumula vários antes de enviar num job só.
+  const [alteracaoAberta, setAlteracaoAberta] = useState(false);
+  const [alteracaoVisivel, setAlteracaoVisivel] = useState(false);
+  const [draftAlteracao, setDraftAlteracao] = useState<Record<string, string>>({});
 
   // Buffer do wedge para o listener global de keydown (fallback: wedges que
   // disparam key events de hardware chegam ao document mesmo sem foco).
@@ -416,11 +438,50 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
     requestAnimationFrame(() => setRevisaoVisivel(true));
   }
 
+  function abrirAlteracao() {
+    if (alterandoQuantidade) return;
+    setAlteracaoAberta(true);
+    requestAnimationFrame(() => setAlteracaoVisivel(true));
+  }
+
+  function fecharAlteracao() {
+    setAlteracaoVisivel(false);
+    setTimeout(() => setAlteracaoAberta(false), 300);
+  }
+
+  // Somente redução: a total encontrada precisa ser menor que a pedida
+  // (o próprio ERP recusa aumento acima do pedido original).
+  function registrarAlteracaoDoItem(item: ItemBipagem) {
+    const bruto = (draftAlteracao[item.produtoId] ?? '').trim();
+    const nova = Number(bruto);
+    if (!bruto || !Number.isInteger(nova) || nova < 0) {
+      dispararFeedback('erro', `${item.nome}: informe a quantidade encontrada.`);
+      return;
+    }
+    if (nova >= item.quantidadePedida) {
+      dispararFeedback(
+        'erro',
+        `${item.nome}: só é possível reduzir (pedida ${item.quantidadePedida}).`
+      );
+      return;
+    }
+    onRegistrarAlteracao(item.produtoId, nova);
+    setDraftAlteracao((atual) => ({ ...atual, [item.produtoId]: '' }));
+    dispararFeedback(
+      'sucesso',
+      `${item.nome}: ${item.quantidadePedida} → ${nova} marcado para alterar.`
+    );
+  }
+
   function fecharRevisao() {
     setConfirmandoFaltas(false);
     setRevisaoVisivel(false);
     setTimeout(() => setRevisaoAberta(false), 300);
   }
+
+  const pendenciasAlteracao = Object.keys(alteracoesPendentes).length;
+  // Concluir travado: alteração pendente de envio ou job ativo no ERP.
+  const alteracaoEmAndamento = alterandoQuantidade || pendenciasAlteracao > 0;
 
   const metaAtual = itemAtual ? metaDoItem(itemAtual) : 0;
   const statusAtual = itemAtual ? statusDoItem(itemAtual) : 'pendente';
@@ -827,26 +888,48 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
         </div>
       ) : null}
 
-      {/* Barra fixa: placeholder de alterar qtd. + abre a revisão */}
+      {/* Barra fixa: alteração de quantidade + revisão da separação.
+          Revisar continua clicável — só o Confirmar dentro da modal fica
+          travado enquanto houver alteração pendente ou job ativo. */}
       {/* pb fixo: env(safe-area-inset-bottom) é descartado por WebViews
           antigas, o que invalidaria a declaração inteira */}
-      <div className="fixed inset-x-0 bottom-0 z-40 flex gap-2 border-t border-slate-200 bg-white px-3 pb-3 pt-3 md:left-20">
-        <button
-          type="button"
-          onClick={() => dispararFeedback('info', 'Alteração de quantidade via automação — em breve.')}
-          aria-label="Alterar quantidade (em breve)"
-          className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-dashed border-slate-300 text-slate-400"
-        >
-          <SlidersHorizontal className="h-5 w-5" />
-        </button>
-        <Button
-          size="lg"
-          className="h-12 w-full"
-          onClick={abrirRevisao}
-          iconLeft={<CheckCircle2 className="h-4 w-4" />}
-        >
-          Concluir Separação
-        </Button>
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white px-3 pb-3 pt-2 md:left-20">
+        {pendenciasAlteracao > 0 && !alterandoQuantidade ? (
+          <p className="mb-1.5 text-center text-[11px] font-semibold text-amber-700">
+            {pendenciasAlteracao} {pendenciasAlteracao === 1 ? 'item marcado' : 'itens marcados'} para
+            alterar — envie antes de concluir
+          </p>
+        ) : null}
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={abrirAlteracao}
+            disabled={alterandoQuantidade}
+            className={cn(
+              'relative flex h-12 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold',
+              pendenciasAlteracao > 0
+                ? 'border-amber-300 bg-amber-50 text-amber-700'
+                : 'border-slate-300 bg-white text-slate-600',
+              alterandoQuantidade && 'opacity-40'
+            )}
+          >
+            <SlidersHorizontal className="h-4 w-4 shrink-0" />
+            <span className="whitespace-nowrap">Alterar qtd.</span>
+            {pendenciasAlteracao > 0 ? (
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500 text-[10px] font-bold text-white">
+                {pendenciasAlteracao}
+              </span>
+            ) : null}
+          </button>
+          <Button
+            size="lg"
+            className="h-12 flex-1"
+            onClick={abrirRevisao}
+            iconLeft={<CheckCircle2 className="h-4 w-4" />}
+          >
+            Revisar e Concluir
+          </Button>
+        </div>
       </div>
 
       {/* Toast fixo acima da barra de ações: visível sem scroll, não
@@ -871,6 +954,134 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
             <Info className="h-5 w-5 shrink-0" />
           )}
           {feedback.mensagem}
+        </div>
+      ) : null}
+
+      {/* Bottom sheet de alteração de quantidade: lista os itens, o
+          separador digita a total encontrada e acumula antes de enviar. */}
+      {alteracaoAberta ? (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50"
+          onClick={fecharAlteracao}
+        >
+          <div
+            className={cn(
+              'flex max-h-[85vh] w-full max-w-md flex-col rounded-t-3xl bg-white shadow-xl transition-transform duration-300 ease-out',
+              alteracaoVisivel ? 'translate-y-0' : 'translate-y-full'
+            )}
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Alterar quantidades"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <div>
+                <h2 className="text-sm font-bold text-slate-800">Alterar quantidades</h2>
+                <p className="text-[11px] text-slate-500">
+                  Digite o total encontrado. Caso não tenha o item,
+                  digite 0.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={fecharAlteracao}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                title="Fechar"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {pendenciasAlteracao > 0 ? (
+              <div className="border-b border-amber-100 bg-amber-50 px-5 py-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-amber-700">
+                  Aguardando envio
+                </p>
+                <ul className="mt-1 space-y-1">
+                  {itensOrdenados
+                    .filter((item) => alteracoesPendentes[item.produtoId] != null)
+                    .map((item) => (
+                      <li
+                        key={item.produtoId}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="min-w-0 flex-1 truncate font-medium text-slate-700">
+                          {item.nome}
+                        </span>
+                        <span className="shrink-0 font-bold text-amber-800">
+                          {item.quantidadePedida} → {alteracoesPendentes[item.produtoId]}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onRegistrarAlteracao(item.produtoId, null)}
+                          aria-label={`Remover alteração de ${item.nome}`}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-amber-700 hover:bg-amber-100"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            ) : null}
+
+            <ul className="flex-1 divide-y divide-slate-100 overflow-y-auto px-5">
+              {itensOrdenados.map((item) => {
+                const pendente = alteracoesPendentes[item.produtoId];
+                return (
+                  <li key={item.produtoId} className="flex items-center gap-2 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-medium text-slate-700">{item.nome}</p>
+                      <p className="text-[10px] text-slate-400">
+                        Pedida: {item.quantidadePedida}
+                        {pendente != null ? ` → ${pendente}` : ''}
+                      </p>
+                    </div>
+                    <input
+                      value={draftAlteracao[item.produtoId] ?? ''}
+                      onChange={(event) => {
+                        const valor = event.target.value.replace(/\D/g, '');
+                        setDraftAlteracao((atual) => ({ ...atual, [item.produtoId]: valor }));
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          registrarAlteracaoDoItem(item);
+                        }
+                      }}
+                      inputMode="numeric"
+                      placeholder={pendente != null ? String(pendente) : 'Qtd. encontrada'}
+                      className="h-10 w-24 shrink-0 rounded-xl border border-slate-200 bg-slate-50 px-2 text-center text-sm font-semibold outline-none focus:border-primary focus:bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => registrarAlteracaoDoItem(item)}
+                      aria-label={`Marcar alteração de ${item.nome}`}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-primary hover:bg-slate-50"
+                    >
+                      <CheckCircle2 className="h-5 w-5" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="border-t border-slate-100 p-4">
+              <Button
+                size="lg"
+                className="h-12 w-full"
+                onClick={() => {
+                  fecharAlteracao();
+                  onEnviarAlteracoes();
+                }}
+                disabled={pendenciasAlteracao === 0}
+                iconLeft={<SlidersHorizontal className="h-4 w-4" />}
+              >
+                Enviar {pendenciasAlteracao > 0 ? `${pendenciasAlteracao} ` : ''}
+                {pendenciasAlteracao === 1 ? 'alteração' : 'alterações'}
+              </Button>
+            </div>
+          </div>
         </div>
       ) : null}
 
@@ -947,6 +1158,13 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
               })}
             </ul>
 
+            {alteracaoEmAndamento ? (
+              <div role="alert" className="mx-4 mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-800">
+                {alterandoQuantidade
+                  ? 'Alteração de quantidade em andamento no ERP. Aguarde a confirmação da automação para concluir.'
+                  : 'Há itens marcados para alterar quantidade. Envie a alteração antes de concluir.'}
+              </div>
+            ) : null}
             {!concluidoTotalmente && confirmandoFaltas && (
               <div role="alertdialog" aria-label="Confirmar itens faltantes" className="mx-4 mt-3 animate-pulse rounded-xl border-2 border-rose-600 bg-rose-100 p-4 text-base text-rose-950 motion-reduce:animate-none">
                 <p className="text-lg font-extrabold">Atenção: faltam {totalPedido - totalBipado} unidades em {totais.incompletos + totais.pendentes} produtos!</p>
@@ -973,6 +1191,7 @@ export function BipagemSequencial({ itens, onAlterarQuantidade, onConcluir, conc
                   }
                   onConcluir();
                 }}
+                disabled={alteracaoEmAndamento}
                 loading={concluindo}
                 iconLeft={<CheckCircle2 className="h-4 w-4" />}
               >
