@@ -1,5 +1,6 @@
 import automationPrisma from '@/lib/automation-prisma';
 import prisma from '@/lib/prisma';
+import { Prisma } from '@prisma/client';
 
 /**
  * Helpers dos jobs de separação (banco de automação) ↔ linha `Pedidos`
@@ -103,10 +104,13 @@ export async function criarJobSeparacao(
   type: string,
   payload: Record<string, unknown>
 ): Promise<JobCriado> {
-  const pedidos = await prisma.pedidos.findUnique({
-    where: { id: pedidosId },
-    select: { id: true, pedidoId: true, status: true, jobIds: true },
-  });
+  const pedidosRows = await prisma.$queryRaw<Array<{ id: string; pedidoId: number; status: string; jobIds: string[] }>>(Prisma.sql`
+    SELECT id, "pedidoId", status, "jobIds"
+    FROM "Pedidos"
+    WHERE id = ${pedidosId}
+    LIMIT 1
+  `);
+  const pedidos = pedidosRows[0];
   if (!pedidos) {
     throw new Error('Linha Pedidos não encontrada.');
   }
@@ -130,10 +134,11 @@ export async function criarJobSeparacao(
     select: { id: true, type: true, status: true },
   });
 
-  await prisma.pedidos.update({
-    where: { id: pedidos.id },
-    data: { jobIds: { push: job.id } },
-  });
+  await prisma.$executeRaw(Prisma.sql`
+    UPDATE "Pedidos"
+    SET "jobIds" = array_append("jobIds", ${job.id})
+    WHERE id = ${pedidos.id}
+  `);
 
   return { job, existente: false };
 }

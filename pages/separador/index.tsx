@@ -1,24 +1,26 @@
 import Head from 'next/head';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  Clock3,
   Loader2,
   PackageSearch,
   Printer,
-  RefreshCw,
+  Wifi,
   ScanBarcode,
+  ClipboardList,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import UserMenu from '@/components/UserMenu';
 import { USER_TYPES } from '@/types/auth-types';
 import type { TipoUsuario } from '@prisma/client';
+import { chaveBipagemLocal, lerBipagemLocal } from '@/lib/bipagem-local';
 
 type FalhaJob = {
   tipo: string;
-  errorMessage: string | null;
   em: string | null;
 };
 
@@ -30,6 +32,8 @@ type SeparacaoAtual = {
   finalizando: boolean;
   aguardandoImpressao: boolean;
   ultimaFalha: FalhaJob | null;
+  separadorNome: string | null;
+  dentroCorte: boolean | null;
 };
 
 type SeparacaoHistorico = {
@@ -38,12 +42,14 @@ type SeparacaoHistorico = {
   status: string;
   dataAssociacao: string;
   dataFim: string | null;
+  totais: { separadas: number; faltantes: number } | null;
 };
 
 type CentralResponse = {
   success: boolean;
   atual: SeparacaoAtual | null;
   historico: SeparacaoHistorico[];
+  pedidosNaFila: number;
   message?: string;
 };
 
@@ -66,13 +72,49 @@ function tempoDecorrido(desde: string) {
   return `${horas}h${minutos % 60 ? ` ${minutos % 60}min` : ''}`;
 }
 
+function tempoEntre(inicio: string, fim: string) {
+  const minutos = Math.max(0, Math.round((new Date(fim).getTime() - new Date(inicio).getTime()) / 60000));
+  return Number.isFinite(minutos) ? `${minutos}min` : '—';
+}
+
+function formatarPedido(pedidoId: number) {
+  return pedidoId.toLocaleString('pt-BR').replace(/,/g, '.');
+}
+
 function CentralSeparadorContent() {
+  const router = useRouter();
   const { user } = useAuth();
   const [atual, setAtual] = useState<SeparacaoAtual | null>(null);
   const [historico, setHistorico] = useState<SeparacaoHistorico[]>([]);
+  const [pedidosNaFila, setPedidosNaFila] = useState(0);
+  const [progresso, setProgresso] = useState<{ feitos: number; total: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
+  const [online, setOnline] = useState(true);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const leituraRef = useRef('');
+  const ultimaTeclaRef = useRef(0);
+
+  useEffect(() => {
+    if (!atual || atual.finalizando || atual.aguardandoImpressao) return;
+    const aoLer = (event: KeyboardEvent) => {
+      const alvo = event.target as HTMLElement | null;
+      if (alvo?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const agora = Date.now();
+      if (agora - ultimaTeclaRef.current > 120) leituraRef.current = '';
+      ultimaTeclaRef.current = agora;
+      if (event.key === 'Enter') {
+        if (leituraRef.current.length >= 6) {
+          leituraRef.current = '';
+          void router.push(`/separador/${atual.pedidoId}`);
+        }
+        return;
+      }
+      if (event.key.length === 1) leituraRef.current += event.key;
+    };
+    window.addEventListener('keydown', aoLer);
+    return () => window.removeEventListener('keydown', aoLer);
+  }, [atual, router]);
 
   const carregar = useCallback(async (silencioso = false) => {
     try {
@@ -87,9 +129,12 @@ function CentralSeparadorContent() {
       if (!response.ok) {
         throw new Error(data.message || 'Falha ao carregar suas separações.');
       }
+      setOnline(true);
       setAtual(data.atual);
       setHistorico(data.historico || []);
+      setPedidosNaFila(data.pedidosNaFila || 0);
     } catch (error) {
+      setOnline(false);
       if (!silencioso) {
         setErro(error instanceof Error ? error.message : 'Falha ao carregar suas separações.');
       }
@@ -100,7 +145,33 @@ function CentralSeparadorContent() {
 
   useEffect(() => {
     void carregar();
+    const id = setInterval(() => void carregar(true), 15000);
+    return () => clearInterval(id);
   }, [carregar]);
+
+  useEffect(() => {
+    if (!atual) { setProgresso(null); return; }
+    let ativo = true;
+    const atualizar = async () => {
+      try {
+        const response = await fetch(`/api/pedidos/${atual.pedidoId}/logistica?escopo=separacao`);
+        if (!response.ok) return;
+        const data = await response.json();
+        const itens = Array.isArray(data.logistica?.itens_separacoes) ? data.logistica.itens_separacoes : [];
+        const ids = new Set<string>();
+        for (const item of itens) {
+          const id = String(item.PRODUTO_ID ?? item.produto_id ?? item.ITEM_ID ?? '');
+          const quantidade = Number(item.SALDO ?? item.saldo ?? item.QUANTIDADE ?? item.quantidade ?? 0);
+          if (id && quantidade > 0) ids.add(id);
+        }
+        const salvas = lerBipagemLocal(chaveBipagemLocal(atual.pedidoId)) || {};
+        if (ativo) setProgresso({ feitos: [...ids].filter((id) => (salvas[id] || 0) > 0).length, total: ids.size });
+      } catch { /* O card continua disponÃ­vel sem o resumo. */ }
+    };
+    void atualizar();
+    const id = setInterval(() => void atualizar(), 15000);
+    return () => { ativo = false; clearInterval(id); };
+  }, [atual?.pedidoId]);
 
   // Enquanto a impressão ou a conclusão rola no ERP, polling silencioso
   // para a tela destravar sozinha quando o job encerrar.
@@ -126,10 +197,15 @@ function CentralSeparadorContent() {
       item.dataFim &&
       new Date(item.dataFim).toLocaleDateString('pt-BR') === hoje
   ).length;
+  const historicoVisivel = historico.filter((item) => item.status === 'FINALIZADO' && item.dataFim && new Date(item.dataFim).toLocaleDateString('pt-BR') === hoje);
 
   return (
-    <div className="mx-auto max-w-md space-y-5 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
+    <div className="mx-auto max-w-md space-y-5 pb-[max(2.5rem,env(safe-area-inset-bottom))] text-[15px] sm:text-base">
       {/* Apresentação: faixa flutuante, sem chrome de card */}
+      <div className="flex items-center justify-between rounded-2xl bg-primary px-4 py-3 text-white shadow-lg shadow-blue-900/20">
+        <h1 className="flex items-center gap-3 text-3xl font-extrabold tracking-tight"><span className="relative inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/15"><ClipboardList className="h-8 w-8" strokeWidth={2.2} /><CheckCircle2 className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-primary text-white" /></span>Separa+</h1>
+        <UserMenu showInlineLabel />
+      </div>
       <header className="flex items-center gap-3 px-1">
         {user?.foto ? (
           <Image
@@ -148,24 +224,21 @@ function CentralSeparadorContent() {
           <p className="truncate text-base font-bold text-slate-900">
             Olá{primeiroNome ? `, ${primeiroNome}` : ''}
           </p>
+          <p className="text-sm text-slate-500">{pedidosNaFila} {pedidosNaFila === 1 ? 'pedido em separação' : 'pedidos em separação'} no sistema.</p>
           {concluidasHoje > 0 ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
               <CheckCircle2 className="h-3 w-3" />
               {concluidasHoje} {concluidasHoje === 1 ? 'separação concluída' : 'separações concluídas'} hoje
             </span>
-          ) : (
-            <p className="text-xs text-slate-500">Sua central de separação</p>
-          )}
+          ) : null}
         </div>
-        <button
-          type="button"
-          onClick={() => void carregar()}
-          disabled={loading}
-          aria-label="Atualizar"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:text-slate-600 active:scale-95 disabled:opacity-50"
+        <span
+          title={online ? 'Online' : 'Offline — salvando no aparelho'}
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${online ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}
         >
-          <RefreshCw className={`h-5 w-5 ${loading ? 'animate-spin' : ''}`} />
-        </button>
+          <span className={`h-2.5 w-2.5 rounded-full ${online ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+          <Wifi className="h-3.5 w-3.5" /> {online ? 'Online' : 'Offline'}
+        </span>
       </header>
 
       {erro ? (
@@ -200,20 +273,19 @@ function CentralSeparadorContent() {
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
-                      Em separação
+                      <span className={`h-1.5 w-1.5 rounded-full ${atual.dentroCorte === false ? 'bg-amber-300' : 'bg-emerald-300'}`} />
+                      {atual.dentroCorte === null ? 'Corte não identificado' : atual.dentroCorte ? 'Dentro do corte' : 'Fora do corte'}
                     </span>
                   )}
                 </div>
 
                 <div className="mt-3">
                   <p className="text-center text-3xl font-extrabold tracking-tight">
-                    #{atual.pedidoId}
+                    {formatarPedido(atual.pedidoId)}
                   </p>
-                  <p className="mt-3 flex items-center justify-end gap-1 text-xs text-blue-100">
-                    <Clock3 className="h-3.5 w-3.5" />
-                    {tempoDecorrido(atual.dataAssociacao)}
-                  </p>
+                  <p className="text-center text-sm font-medium text-blue-100">Separador: {atual.separadorNome || '—'}</p>
+                  <p className="mt-2 text-center text-sm font-semibold text-white">Progresso: {progresso ? `${progresso.feitos}/${progresso.total} itens` : 'carregando...'}</p>
+                  <p className="mt-1 text-center text-sm text-blue-100">Iniciada há {tempoDecorrido(atual.dataAssociacao)}</p>
                 </div>
               </div>
 
@@ -235,23 +307,18 @@ function CentralSeparadorContent() {
                       className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-white text-base font-bold text-primary shadow-sm transition active:scale-[0.98]"
                     >
                       <ScanBarcode className="h-5 w-5" />
-                      Continuar bipagem
+                      Continuar separação
                     </button>
                   </Link>
                 )}
               </div>
 
-              {/* Última falha de automação: a linha segue EM_SEPARACAO para
-                  retry manual — o motivo vem do Job.errorMessage. */}
+              {/* A separação permanece disponível para nova tentativa. */}
               {atual.ultimaFalha && !atual.finalizando && !atual.aguardandoImpressao ? (
                 <div className="flex items-start gap-2 border-t border-white/10 bg-rose-500/20 px-4 py-2.5">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-200" />
                   <p className="text-xs font-medium text-rose-100">
-                    Falha na última automação
-                    {atual.ultimaFalha.errorMessage
-                      ? `: ${atual.ultimaFalha.errorMessage}`
-                      : '.'}{' '}
-                    Tente concluir de novo.
+                    Não foi possível concluir a automação. Tente novamente ou avise o responsável.
                   </p>
                 </div>
               ) : null}
@@ -273,21 +340,21 @@ function CentralSeparadorContent() {
           {/* Histórico */}
           <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-              <h2 className="text-sm font-bold text-slate-700">Últimas separações</h2>
-              {historico.length > 0 ? (
+              <h2 className="text-sm font-bold text-slate-700">Separações realizadas hoje</h2>
+              {historicoVisivel.length > 0 ? (
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500">
-                  {historico.length}
+                  {historicoVisivel.length}
                 </span>
               ) : null}
             </div>
 
-            {historico.length === 0 ? (
+            {historicoVisivel.length === 0 ? (
               <p className="px-4 py-8 text-center text-sm text-slate-400">
                 Você ainda não finalizou nenhuma separação.
               </p>
             ) : (
               <ul>
-                {historico.map((item, index) => {
+                {historicoVisivel.map((item, index) => {
                   const falhaAutomacao = item.status === 'FALHA_AUTOMACAO';
                   return (
                     <li
@@ -301,6 +368,9 @@ function CentralSeparadorContent() {
                           falhaAutomacao ? 'bg-amber-50' : 'bg-emerald-50'
                         }`}
                       >
+                        {item.totais ? (
+                          <p className="text-xs text-slate-600">{item.totais.separadas} unidades separadas · {item.totais.faltantes} unidades faltantes</p>
+                        ) : null}
                         {falhaAutomacao ? (
                           <AlertTriangle className="h-5 w-5 text-amber-500" />
                         ) : (
@@ -309,16 +379,16 @@ function CentralSeparadorContent() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-bold text-slate-800">
-                          #{item.pedidoId}
+                          {formatarPedido(item.pedidoId)}
                         </p>
                         {falhaAutomacao ? (
                           <p className="truncate text-[11px] font-medium text-amber-600">
-                            Falha na automação — voltou à fila
+                            Pedido não carregado — voltou à fila
                           </p>
                         ) : null}
                       </div>
-                      <span className="shrink-0 text-xs font-medium text-slate-400">
-                        {formatarDataHora(item.dataFim)}
+                      <span className="shrink-0 text-right text-[11px] font-medium text-slate-400">
+                        Tempo de separação: {item.dataFim ? tempoEntre(item.dataAssociacao, item.dataFim) : '—'}
                       </span>
                     </li>
                   );
@@ -336,19 +406,21 @@ type PageWithFlags = React.FC & {
   pageTitle?: string;
   allowedRoles?: TipoUsuario[];
   hidePageHeader?: boolean;
+  hideAppHeader?: boolean;
 };
 
 const CentralSeparadorPage: PageWithFlags = () => (
   <>
     <Head>
-      <title>Minha Separação - ControlCarga</title>
+      <title>Separa+ - Separação</title>
     </Head>
     <CentralSeparadorContent />
   </>
 );
 
-CentralSeparadorPage.pageTitle = 'Minha Separação';
-CentralSeparadorPage.hidePageHeader = true;
+CentralSeparadorPage.pageTitle = 'Separa+';
+  CentralSeparadorPage.hidePageHeader = true;
+CentralSeparadorPage.hideAppHeader = true;
 CentralSeparadorPage.allowedRoles = [USER_TYPES.SEPARADOR, USER_TYPES.ADMIN];
 
 export default CentralSeparadorPage;

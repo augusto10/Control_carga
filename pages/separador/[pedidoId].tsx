@@ -6,6 +6,7 @@ import { BipagemSequencial } from '@/components/separacao/BipagemSequencial';
 import { USER_TYPES } from '@/types/auth-types';
 import type { TipoUsuario } from '@prisma/client';
 import type { ItemBipagem, ResumoPedidoBipagem } from '@/types/bipagem';
+import { useAuth } from '@/contexts/AuthContext';
 import { aplicarCodigosCatalogo, enriquecerItensComCodigosCatalogo } from '@/lib/bipagem-catalogo';
 import { chaveBipagemLocal, lerBipagemLocal, limparBipagemLocal, salvarBipagemLocal } from '@/lib/bipagem-local';
 import { cn } from '@/utils/cn';
@@ -102,6 +103,7 @@ function montarItens(
       nome: textoOu(item.PRODUTO_NOME ?? item.produto_nome, `Produto ${produtoId}`),
       quantidadePedida: quantidade,
       quantidadeBipada: 0,
+      unidadeVenda: textoOu(item.UNIDADE_VENDA ?? item.unidade_venda ?? item.UNIDADE ?? item.unidade, 'UN'),
     });
   });
 
@@ -112,6 +114,7 @@ function montarItens(
 const collatorNome = new Intl.Collator('pt-BR', { sensitivity: 'base' });
 
 function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
+  const { user } = useAuth();
   const router = useRouter();
   const [resumo, setResumo] = useState<ResumoPedidoBipagem | null>(null);
   const [itens, setItens] = useState<ItemBipagem[]>([]);
@@ -376,9 +379,7 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
           await carregar();
         } else if (status === 'FAILED' || status === 'CANCELLED') {
           setAlteracaoSucesso(null);
-          setAlteracaoErro(
-            data?.job?.errorMessage || 'A automação de alteração falhou. Ajuste e tente de novo.'
-          );
+          setAlteracaoErro('Não foi possível alterar as quantidades. Tente novamente ou avise o responsável.');
         }
       } catch {
         if (!cancelado) setTimeout(verificar, 3000); // rede instável: tenta de novo
@@ -446,8 +447,11 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
   // barra fixa (~73px + margem — sem env(), pois WebViews antigas descartam
   // a declaração inteira e a barra sobrepõe o card). overflow-hidden
   // impede que conteúdo excedente invada a área da barra.
+  const totalUnidades = itens.reduce((total, item) => total + item.quantidadePedida, 0);
+  const unidadesBipadas = itens.reduce((total, item) => total + Math.min(item.quantidadeBipada, item.quantidadePedida), 0);
+  const percentualBipado = totalUnidades > 0 ? Math.min(100, Math.round(unidadesBipadas * 100 / totalUnidades)) : 0;
   return (
-    <div className="flex h-full flex-col overflow-hidden pb-[5.5rem]">
+    <div className="flex h-full flex-col overflow-hidden">
       {/* Header compacto: o produto é o protagonista da tela */}
       <div className="mb-3 flex shrink-0 items-center gap-2.5">
         <button
@@ -459,17 +463,22 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
           <ArrowLeft className="h-4 w-4" />
         </button>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-sm font-bold text-slate-900">
-            Pedido #{pedidoId}
+          <h1 className="truncate text-base font-bold text-slate-900">
+            Pedido {Number(pedidoId).toLocaleString('pt-BR').replace(/,/g, '.')}
             {resumo?.separacaoId ? (
               <span className="font-medium text-slate-500"> · Sep. #{resumo.separacaoId}</span>
             ) : null}
           </h1>
+          <p className="truncate text-sm font-semibold text-slate-700">Separador: {user?.nome || '—'}</p>
+          <div className="flex items-center gap-2">
+            <p className="min-w-0 flex-1 text-sm font-medium text-slate-700">Progresso: {itens.filter((item) => item.quantidadeBipada >= item.quantidadePedida).length}/{itens.length} itens</p>
+            <div className="flex shrink-0 items-center gap-1.5" aria-label={`${percentualBipado}% das unidades bipadas`}>
+              <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${percentualBipado}%` }} /></div>
+              <span className="text-xs font-bold text-blue-700">{percentualBipado}%</span>
+            </div>
+          </div>
           {resumo ? (
             <>
-              <p className="truncate text-[11px] font-medium text-slate-700">
-                {resumo.nomeFantasia || resumo.clienteNome || '—'}
-              </p>
               <p className="truncate text-[11px] text-slate-500">
                 {[
                   resumo.localNome,
@@ -484,6 +493,7 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
           )}
         </div>
       </div>
+
 
       <div className="flex min-h-0 flex-1 flex-col">
         {erro ? (
@@ -639,7 +649,7 @@ const SeparadorPedidoPage: PageWithFlags = () => {
   return (
     <>
       <Head>
-        <title>{`Pedido #${pedidoId} - Separação - ControlCarga`}</title>
+        <title>{`Pedido ${Number(pedidoId).toLocaleString('pt-BR').replace(/,/g, '.')} - Separa+`}</title>
       </Head>
       <SeparacaoPedidoContent pedidoId={pedidoId} />
     </>

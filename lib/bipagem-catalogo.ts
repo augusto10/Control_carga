@@ -1,6 +1,8 @@
 import type { ItemBipagem } from '@/types/bipagem';
 
 type ProdutoCatalogo = {
+  unidadeVenda?: string | null;
+  codigosCaixa?: Array<{ codigo: string; quantidade: number }>;
   codigoBarras?: string | null;
   codigoBarrasCaixaFechada?: string | null;
   quantidadeCaixaFechada?: number | null;
@@ -12,6 +14,8 @@ type ProdutoCatalogo = {
 };
 
 export type EnriquecimentoProduto = {
+  unidadeVenda: string | null;
+  codigosCaixa: Array<{ codigo: string; quantidade: number }>;
   codigosBarras: string[];
   codigoBarrasProduto: string | null;
   codigoBarrasCaixaFechada: string | null;
@@ -49,8 +53,10 @@ export async function enriquecerItensComCodigosCatalogo(
       let quantidadeEstoque = item.quantidadeEstoque ?? null;
       let marca = item.marca ?? null;
       let codigoBarrasCaixaFechada = item.codigoBarrasCaixaFechada ?? null;
+      let codigosCaixa = item.codigosCaixa ?? [];
       let quantidadeCaixaFechada = item.quantidadeCaixaFechada ?? null;
       let enderecoEstoque = item.enderecoEstoque ?? null;
+      let unidadeVenda = item.unidadeVenda ?? null;
 
       try {
         // A tela de bipagem aguarda este enriquecimento — sem timeout uma
@@ -64,6 +70,11 @@ export async function enriquecerItensComCodigosCatalogo(
         );
         if (response.ok) {
           const produto = (await response.json()) as ProdutoCatalogo;
+          if (typeof produto.unidadeVenda === 'string' && produto.unidadeVenda.trim()) {
+            unidadeVenda = produto.unidadeVenda.trim();
+          }
+          codigosCaixa = Array.isArray(produto.codigosCaixa) ? produto.codigosCaixa : [];
+          codigosCaixa.forEach((caixa) => adicionarCodigo(codigos, caixa.codigo));
           adicionarCodigo(codigos, produto.codigoBarras);
           adicionarCodigo(codigos, produto.codigoBarrasCaixaFechada);
           if (typeof produto.codigoBarras === 'string' && produto.codigoBarras.trim()) {
@@ -96,6 +107,7 @@ export async function enriquecerItensComCodigosCatalogo(
       }
 
       resultado.set(item.produtoId, {
+        unidadeVenda,
         codigosBarras: Array.from(codigos),
         codigoBarrasProduto,
         imagemUrl,
@@ -103,6 +115,7 @@ export async function enriquecerItensComCodigosCatalogo(
         quantidadeEstoque,
         marca,
         codigoBarrasCaixaFechada,
+        codigosCaixa,
         quantidadeCaixaFechada,
         enderecoEstoque,
       });
@@ -123,6 +136,7 @@ export function aplicarCodigosCatalogo(
     return dados
       ? {
           ...item,
+          unidadeVenda: dados.unidadeVenda,
           codigosBarras: dados.codigosBarras,
           codigoBarrasProduto: dados.codigoBarrasProduto,
           imagemUrl: dados.imagemUrl,
@@ -130,6 +144,7 @@ export function aplicarCodigosCatalogo(
           quantidadeEstoque: dados.quantidadeEstoque,
           marca: dados.marca,
           codigoBarrasCaixaFechada: dados.codigoBarrasCaixaFechada,
+          codigosCaixa: dados.codigosCaixa,
           quantidadeCaixaFechada: dados.quantidadeCaixaFechada,
           enderecoEstoque: dados.enderecoEstoque,
         }

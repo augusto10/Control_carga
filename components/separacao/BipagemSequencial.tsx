@@ -37,6 +37,10 @@ function normalizarCodigo(valor: string) {
   return valor.trim().replace(/\s+/g, '');
 }
 
+function CodigoBarrasDestacado({ codigo }: { codigo: string }) {
+  return <>{codigo.slice(0, -4)}<strong className="font-extrabold text-slate-900">{codigo.slice(-4)}</strong></>;
+}
+
 function encontrarItemPeloCodigo(itens: ItemBipagem[], codigoLido: string) {
   const codigo = normalizarCodigo(codigoLido);
   if (!codigo) return null;
@@ -119,12 +123,21 @@ export function BipagemSequencial({
   const [campoManualAberto, setCampoManualAberto] = useState(false);
   // Visualização: card sequencial (foto + dados, navegação por swipe/botões)
   // ou lista compacta com todos os produtos para localizar pelo endereço.
-  const [modoVisualizacao, setModoVisualizacao] = useState<'card' | 'lista'>('card');
+  const [modoVisualizacao, setModoVisualizacao] = useState<'card' | 'lista'>(() => {
+    if (typeof window === 'undefined') return 'card';
+    return window.localStorage.getItem('separa_modo_visualizacao') === 'lista' ? 'lista' : 'card';
+  });
+  const alterarModoVisualizacao = (modo: 'card' | 'lista') => {
+    setModoVisualizacao(modo);
+    if (typeof window !== 'undefined') window.localStorage.setItem('separa_modo_visualizacao', modo);
+  };
   // Flash verde no card ao bipar com sucesso.
   const [flashId, setFlashId] = useState<string | null>(null);
   // Bottom sheet de revisão aberto pelo botão Concluir.
   const [revisaoAberta, setRevisaoAberta] = useState(false);
+  const [filtroRevisao, setFiltroRevisao] = useState<'completo' | 'incompleto' | 'pendente' | null>(null);
   const [confirmandoFaltas, setConfirmandoFaltas] = useState(false);
+  const [confirmandoLimpeza, setConfirmandoLimpeza] = useState(false);
   const [revisaoVisivel, setRevisaoVisivel] = useState(false);
   const [imagemExpandida, setImagemExpandida] = useState(false);
   // Bottom sheet de alteração de quantidade: o separador digita o total
@@ -166,8 +179,8 @@ export function BipagemSequencial({
     status: 'pendente' | 'incompleto' | 'completo'
   ): 'success' | 'warning' | 'danger' {
     if (status === 'completo') return 'success';
-    if (status === 'incompleto') return 'warning';
-    return 'danger';
+    if (status === 'incompleto') return 'danger';
+    return 'warning';
   }
 
   const indiceAtual = useMemo(() => {
@@ -179,6 +192,7 @@ export function BipagemSequencial({
   }, [itensOrdenados, atualId]);
 
   const itemAtual = itensOrdenados[indiceAtual] ?? null;
+  const ultimoItem = itemAtual !== null && indiceAtual === itensOrdenados.length - 1;
 
   const totalPedido = itens.reduce((soma, item) => soma + metaDoItem(item), 0);
   const totalBipado = itens.reduce(
@@ -186,6 +200,25 @@ export function BipagemSequencial({
     0
   );
   const concluidoTotalmente = totalPedido > 0 && totalBipado >= totalPedido;
+  const itensLista = [
+    ...itensOrdenados.filter((item) => statusDoItem(item) !== 'completo'),
+    ...itensOrdenados.filter((item) => statusDoItem(item) === 'completo'),
+  ];
+  const revisaoAutomaticaPronta = modoVisualizacao === 'lista' && concluidoTotalmente
+    && Object.keys(alteracoesPendentes).length === 0 && !alterandoQuantidade;
+  const revisaoAutomaticaRef = useRef(false);
+
+  useEffect(() => {
+    if (!revisaoAutomaticaPronta) {
+      revisaoAutomaticaRef.current = false;
+      return;
+    }
+    if (revisaoAutomaticaRef.current) return;
+    revisaoAutomaticaRef.current = true;
+    setFiltroRevisao(null);
+    setRevisaoAberta(true);
+    requestAnimationFrame(() => setRevisaoVisivel(true));
+  }, [revisaoAutomaticaPronta]);
 
   const totais = useMemo(() => {
     let completos = 0;
@@ -258,11 +291,17 @@ export function BipagemSequencial({
     }
   }
 
-  // Confirmação sonora via Web Audio: beep agudo duplo no sucesso, buzzer
-  // grave no erro. Sem arquivos de áudio — funciona offline no coletor.
+  // Confirmação sonora via Web Audio: dois tons agudos no sucesso e um
+  // toque grave descendente ("ban") no erro. Funciona offline no coletor.
   // O AudioContext é criado na primeira interação (gesto do usuário), então
   // não esbarra na política de autoplay do navegador.
   function tocarSom(tipo: 'sucesso' | 'erro') {
+    if (tipo === 'erro') {
+      const audio = new Audio('/sounds/error-tone.wav?v=3');
+      audio.volume = 1;
+      void audio.play().catch(() => {});
+      return;
+    }
     try {
       const Ctor =
         window.AudioContext ||
@@ -273,13 +312,10 @@ export function BipagemSequencial({
       const ctx = audioRef.current;
       if (ctx.state === 'suspended') void ctx.resume();
 
-      const notas: Array<{ freq: number; inicio: number; duracao: number; tipo: OscillatorType }> =
-        tipo === 'sucesso'
-          ? [
-              { freq: 1046, inicio: 0, duracao: 0.08, tipo: 'sine' },
-              { freq: 1568, inicio: 0.09, duracao: 0.1, tipo: 'sine' },
-            ]
-          : [{ freq: 196, inicio: 0, duracao: 0.25, tipo: 'square' }];
+      const notas: Array<{ freq: number; inicio: number; duracao: number; tipo: OscillatorType }> = [
+        { freq: 1320, inicio: 0, duracao: 0.1, tipo: 'sine' },
+        { freq: 1760, inicio: 0.12, duracao: 0.14, tipo: 'sine' },
+      ];
 
       notas.forEach(({ freq, inicio, duracao, tipo: tipoOnda }) => {
         const osc = ctx.createOscillator();
@@ -289,7 +325,7 @@ export function BipagemSequencial({
         osc.frequency.value = freq;
         // Envelope curto evita o "clique" no início/fim do tom.
         ganho.gain.setValueAtTime(0.0001, t0);
-        ganho.gain.exponentialRampToValueAtTime(0.3, t0 + 0.01);
+        ganho.gain.exponentialRampToValueAtTime(0.36, t0 + 0.01);
         ganho.gain.exponentialRampToValueAtTime(0.0001, t0 + duracao);
         osc.connect(ganho).connect(ctx.destination);
         osc.start(t0);
@@ -352,11 +388,12 @@ export function BipagemSequencial({
       return;
     }
 
-    const ehCaixa =
+    const caixaLida = item.codigosCaixa?.find((caixa) => normalizarCodigo(caixa.codigo) === normalizarCodigo(codigoLido));
+    const ehCaixa = Boolean(caixaLida) || (
       item.codigoBarrasCaixaFechada != null &&
       normalizarCodigo(item.codigoBarrasCaixaFechada) === normalizarCodigo(codigoLido) &&
-      (item.quantidadeCaixaFechada ?? 0) > 1;
-    const incremento = ehCaixa ? (item.quantidadeCaixaFechada as number) : 1;
+      (item.quantidadeCaixaFechada ?? 0) > 1);
+    const incremento = caixaLida?.quantidade ?? (ehCaixa ? (item.quantidadeCaixaFechada as number) : 1);
 
     // Controle: a caixa fechada só pode ser bipada quando a quantidade dela
     // cabe no restante do pedido. Ex.: pedido 25 un e caixa de 100 un —
@@ -434,6 +471,7 @@ export function BipagemSequencial({
   }
 
   function abrirRevisao() {
+    setFiltroRevisao(null);
     setRevisaoAberta(true);
     requestAnimationFrame(() => setRevisaoVisivel(true));
   }
@@ -571,7 +609,7 @@ export function BipagemSequencial({
     // endereço) não podem ser selecionados/copiados na bipagem. Campos de
     // input continuam editáveis — user-select não impede digitação.
     <div
-      className="flex min-h-0 flex-1 flex-col gap-2 select-none"
+      className={cn('flex min-h-0 flex-1 flex-col gap-2 select-none', modoVisualizacao === 'card' && 'pb-[5.5rem]')}
       onCopy={(event) => event.preventDefault()}
       // Sem menu de contexto (long-press no celular): remove as opções
       // Copiar/Colar do card e dos campos de digitação.
@@ -626,7 +664,7 @@ export function BipagemSequencial({
             <div className="flex gap-1 rounded-xl border border-slate-200 bg-white p-1">
               <button
                 type="button"
-                onClick={() => setModoVisualizacao('card')}
+                onClick={() => alterarModoVisualizacao('card')}
                 aria-pressed={modoVisualizacao === 'card'}
                 className={cn(
                   'flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold',
@@ -636,11 +674,11 @@ export function BipagemSequencial({
                 )}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
-                Card
+                Item
               </button>
               <button
                 type="button"
-                onClick={() => setModoVisualizacao('lista')}
+                onClick={() => alterarModoVisualizacao('lista')}
                 aria-pressed={modoVisualizacao === 'lista'}
                 className={cn(
                   'flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold',
@@ -671,9 +709,9 @@ export function BipagemSequencial({
               <p className="text-xs font-semibold text-slate-500">
                 Produto {indiceAtual + 1} de {itensOrdenados.length}
               </p>
-              {itemAtual.marca ? (
+              {itemAtual.enderecoEstoque ? (
                 <p className="text-[11px] font-bold uppercase tracking-wide text-primary">
-                  {itemAtual.marca}
+                  {itemAtual.enderecoEstoque}
                 </p>
               ) : null}
             </div>
@@ -718,7 +756,7 @@ export function BipagemSequencial({
                 if (itemAtual.imagemUrl) setImagemExpandida(true);
               }}
               className={cn(
-                'flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-2xl border border-slate-100 bg-slate-50',
+                'flex min-h-[45%] w-full flex-1 items-center justify-center overflow-hidden rounded-2xl border border-slate-100 bg-slate-50',
                 itemAtual.imagemUrl && 'cursor-zoom-in'
               )}
             >
@@ -745,29 +783,28 @@ export function BipagemSequencial({
               </Badge>
             </div>
 
+            {itemAtual.marca ? (
+              <p className="mt-1 shrink-0 text-xs font-bold uppercase text-slate-800">MARCA: {itemAtual.marca}</p>
+            ) : null}
+
             <div className="mt-2 shrink-0 space-y-0.5 text-xs text-slate-500">
               <p>
-                <span className="font-semibold">Código Adm.:</span>{' '}
-                {itemAtual.codigoAdm || itemAtual.codigo || itemAtual.codigoBarras || itemAtual.produtoId}
+                <span className="font-semibold">Código ADM:</span>{' '}
+                {String(itemAtual.codigoAdm || itemAtual.codigo || itemAtual.codigoBarras || itemAtual.produtoId).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}
               </p>
               {itemAtual.codigo ? (
                 <p>
-                  <span className="font-semibold">Cod Original:</span> {itemAtual.codigo}
-                </p>
-              ) : null}
-              {itemAtual.enderecoEstoque ? (
-                <p>
-                  <span className="font-semibold">Endereço:</span> {itemAtual.enderecoEstoque}
+                  <span className="font-semibold">Código do Fabricante:</span> {itemAtual.codigo}
                 </p>
               ) : null}
               {codigoBarrasProduto ? (
                 <p className="break-all">
-                  <span className="font-semibold">Código de Barras:</span> {codigoBarrasProduto}
+                  <span className="font-semibold">Código de Barras:</span> <CodigoBarrasDestacado codigo={codigoBarrasProduto} />
                 </p>
               ) : null}
-              {itemAtual.codigoBarrasCaixaFechada ? (
+              {!codigoBarrasProduto && itemAtual.codigoBarrasCaixaFechada ? (
                 <p className="break-all">
-                  <span className="font-semibold">Código da Caixa:</span> {itemAtual.codigoBarrasCaixaFechada}
+                  <span className="font-semibold">Código da Caixa:</span> <CodigoBarrasDestacado codigo={itemAtual.codigoBarrasCaixaFechada} />
                   {itemAtual.quantidadeCaixaFechada ? ` · ${itemAtual.quantidadeCaixaFechada} un` : ''}
                 </p>
               ) : null}
@@ -784,8 +821,8 @@ export function BipagemSequencial({
             </div>
 
             <div className="mt-2 flex shrink-0 items-center justify-center">
-              <span className="whitespace-nowrap text-center text-sm font-semibold text-slate-900">
-                {itemAtual.quantidadeBipada} / {metaAtual}
+              <span className="whitespace-nowrap text-center text-xl font-bold text-blue-700">
+                {itemAtual.quantidadeBipada}/{metaAtual}{(itemAtual.unidadeVenda || 'UN').toUpperCase()}
               </span>
             </div>
 
@@ -793,11 +830,11 @@ export function BipagemSequencial({
           </div>
           </>
           ) : (
-          /* Lista compacta: foto pequena, nome, marca · endereço · código
-             e contador. Toque na linha abre o card daquele produto. */
+          /* Lista de separação: itens pendentes primeiro, concluídos ao final.
+             Toque na linha abre o card daquele produto. */
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
-              {itensOrdenados.map((item) => {
+              {itensLista.map((item) => {
                 const meta = metaDoItem(item);
                 const status = statusDoItem(item);
                 return (
@@ -806,14 +843,16 @@ export function BipagemSequencial({
                     type="button"
                     onClick={() => {
                       setAtualId(item.produtoId);
-                      setModoVisualizacao('card');
+                      alterarModoVisualizacao('card');
                     }}
                     className={cn(
                       'flex w-full shrink-0 items-center gap-3 rounded-2xl border bg-white p-2 text-left transition-colors duration-300',
                       flashId === item.produtoId
-                        ? 'border-emerald-300 bg-emerald-50 ring-2 ring-emerald-300'
+                        ? status === 'completo'
+                          ? 'border-blue-300 bg-blue-100 ring-2 ring-blue-300'
+                          : 'border-emerald-300 bg-emerald-50 ring-2 ring-emerald-300'
                         : status === 'completo'
-                          ? 'border-emerald-200'
+                          ? 'border-blue-200 bg-blue-50'
                           : 'border-slate-200'
                     )}
                   >
@@ -830,28 +869,30 @@ export function BipagemSequencial({
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 text-xs font-bold text-slate-900">
+                      <p className="line-clamp-2 text-sm font-bold text-slate-900">
                         {item.nome}
                       </p>
-                      <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                        {[item.marca, item.enderecoEstoque, item.codigoAdm || item.codigo]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
+                      <div className="mt-1 space-y-0.5 text-xs text-slate-600">
+                        <p><span className="font-semibold">MARCA:</span> {item.marca || '—'}</p>
+                        <p><span className="font-semibold">CÓDIGO ADM:</span> {String(item.codigoAdm || item.produtoId).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}</p>
+                        <p className="font-semibold text-blue-700">ENDEREÇO: {item.enderecoEstoque || '—'}</p>
+                      </div>
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">
                       <Badge variant={variantDoStatus(status)}>
                         {rotuloStatus(status)}
                       </Badge>
-                      <span className="text-xs font-semibold text-slate-900">
-                        {item.quantidadeBipada} / {meta}
+                      <span className="text-base font-bold text-blue-700">
+                        {item.quantidadeBipada}/{meta}{(item.unidadeVenda || 'UN').toUpperCase()}
                       </span>
                     </div>
                   </button>
                 );
               })}
             </div>
-            {campoManualBipagem}
+            <Button size="lg" className="mt-2 h-12 w-full shrink-0" onClick={abrirRevisao} iconLeft={<CheckCircle2 className="h-4 w-4" />}>
+              Concluir Separação
+            </Button>
           </div>
           )}
         </div>
@@ -893,7 +934,7 @@ export function BipagemSequencial({
           travado enquanto houver alteração pendente ou job ativo. */}
       {/* pb fixo: env(safe-area-inset-bottom) é descartado por WebViews
           antigas, o que invalidaria a declaração inteira */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white px-3 pb-3 pt-2 md:left-20">
+      {modoVisualizacao === 'card' ? <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white px-3 pb-3 pt-2 md:left-20">
         {pendenciasAlteracao > 0 && !alterandoQuantidade ? (
           <p className="mb-1.5 text-center text-[11px] font-semibold text-amber-700">
             {pendenciasAlteracao} {pendenciasAlteracao === 1 ? 'item marcado' : 'itens marcados'} para
@@ -903,7 +944,7 @@ export function BipagemSequencial({
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={abrirAlteracao}
+            onClick={() => { if (itemAtual?.quantidadeBipada) setConfirmandoLimpeza(true); }}
             disabled={alterandoQuantidade}
             className={cn(
               'relative flex h-12 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold',
@@ -914,7 +955,7 @@ export function BipagemSequencial({
             )}
           >
             <SlidersHorizontal className="h-4 w-4 shrink-0" />
-            <span className="whitespace-nowrap">Alterar qtd.</span>
+            <span className="whitespace-nowrap">Limpar Contagem</span>
             {pendenciasAlteracao > 0 ? (
               <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500 text-[10px] font-bold text-white">
                 {pendenciasAlteracao}
@@ -924,13 +965,29 @@ export function BipagemSequencial({
           <Button
             size="lg"
             className="h-12 flex-1"
-            onClick={abrirRevisao}
-            iconLeft={<CheckCircle2 className="h-4 w-4" />}
+            onClick={() => ultimoItem ? abrirRevisao() : navegar(1)}
+            disabled={!itemAtual}
+            iconLeft={ultimoItem ? <CheckCircle2 className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
           >
-            Revisar e Concluir
+            {ultimoItem ? 'Revisar e confirmar' : 'Próximo Item'}
           </Button>
         </div>
-      </div>
+      </div> : null}
+
+      {confirmandoLimpeza && itemAtual ? (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50" onClick={() => setConfirmandoLimpeza(false)}>
+          <div role="alertdialog" aria-modal="true" aria-label="Confirmar limpeza da contagem" className="w-full max-w-md rounded-t-3xl bg-white p-4 shadow-xl" onClick={(event) => event.stopPropagation()}>
+            <div className="rounded-xl border-2 border-rose-600 bg-rose-100 p-4 text-rose-950">
+              <p className="text-lg font-extrabold">Atenção: a contagem de {itemAtual.nome} será zerada.</p>
+              <p className="mt-2 font-semibold">Deseja zerar a contagem desse item?</p>
+            </div>
+            <div className="mt-4 flex gap-2">
+              <button type="button" onClick={() => setConfirmandoLimpeza(false)} className="h-12 flex-1 rounded-xl bg-emerald-600 font-bold text-white">Continuar separando</button>
+              <button type="button" onClick={() => { onAlterarQuantidade(itemAtual.produtoId, 0); setConfirmandoLimpeza(false); }} className="h-12 flex-1 rounded-xl bg-rose-600 font-bold text-white">Sim, limpar contagem</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Toast fixo acima da barra de ações: visível sem scroll, não
           depende da altura da página nem do header do projeto */}
@@ -938,7 +995,8 @@ export function BipagemSequencial({
         <div
           role="status"
           className={cn(
-            'fixed inset-x-4 bottom-[5.5rem] z-50 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium shadow-lg md:left-24',
+            'fixed inset-x-4 z-50 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium shadow-lg md:left-24',
+            'bottom-[5.5rem]',
             feedback.tipo === 'sucesso'
               ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
               : feedback.tipo === 'erro'
@@ -1113,20 +1171,26 @@ export function BipagemSequencial({
               </button>
             </div>
 
-            <div className="flex gap-1.5 px-5 pt-3 text-[10px] font-semibold">
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
-                {totais.completos} completos
-              </span>
-              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-700">
-                {totais.incompletos} incompletos
-              </span>
-              <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-700">
-                {totais.pendentes} pendentes
-              </span>
+            <div className="flex flex-wrap gap-1.5 px-5 pt-3 text-[11px] font-semibold" aria-label="Filtrar produtos por situação">
+              {([
+                { status: 'completo', total: totais.completos, rotulo: 'Completos', cor: 'border-emerald-300 bg-emerald-50 text-emerald-700 ring-emerald-400' },
+                { status: 'incompleto', total: totais.incompletos, rotulo: 'Incompletos', cor: 'border-rose-300 bg-rose-50 text-rose-700 ring-rose-400' },
+                { status: 'pendente', total: totais.pendentes, rotulo: 'Pendentes', cor: 'border-amber-300 bg-amber-50 text-amber-700 ring-amber-400' },
+              ] as const).map(({ status, total, rotulo, cor }) => (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setFiltroRevisao((atual) => atual === status ? null : status)}
+                  aria-pressed={filtroRevisao === status}
+                  className={cn('rounded-full border px-2.5 py-1 transition-colors', cor, filtroRevisao === status && 'ring-2 ring-offset-1')}
+                >
+                  {total} {rotulo}
+                </button>
+              ))}
             </div>
 
             <ul className="mt-2 flex-1 divide-y divide-slate-100 overflow-y-auto px-5">
-              {itensOrdenados.map((item) => {
+              {itensLista.filter((item) => !filtroRevisao || statusDoItem(item) === filtroRevisao).map((item) => {
                 const status = statusDoItem(item);
                 return (
                   <li key={item.produtoId}>
@@ -1141,7 +1205,7 @@ export function BipagemSequencial({
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs font-medium text-slate-700">{item.nome}</p>
                         <p className="text-[10px] text-slate-400">
-                          {item.quantidadeBipada}/{metaDoItem(item)}
+                          {item.quantidadeBipada}/{metaDoItem(item)} {(item.unidadeVenda || 'UN').toUpperCase()}
                         </p>
                       </div>
                       <Badge variant={variantDoStatus(status)}>

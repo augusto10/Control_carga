@@ -1,4 +1,5 @@
 export type ItemBipagem = {
+  codigosCaixa?: Array<{ codigo: string; quantidade: number }>;
   produtoId: string;
   codigo: string | null;
   codigoBarras: string | null;
@@ -32,6 +33,7 @@ export type ItemBipagem = {
   // quando presente, é a meta de bipagem; na separação permanece undefined.
   quantidadeSeparada?: number;
   quantidadeBipada: number;
+  unidadeVenda?: string | null;
 };
 
 export type ResumoPedidoBipagem = {
