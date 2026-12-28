@@ -11,6 +11,8 @@ export type LabelType =
   | 'A4_PRODUTO_VERTICAL_TRIPLA';
 
 export interface ProdutoEtiqueta {
+  codigosCaixa?: Array<{ codigo: string; quantidade: number }>;
+  unidadeVenda?: string | null;
   produtoId: string;
   codigoAdm: string;
   nome: string;
@@ -22,6 +24,7 @@ export interface ProdutoEtiqueta {
   codigoBarrasCaixaFechada: string | null;
   quantidadeCaixaFechada: number | null;
   quantidadeEstoque: number | null;
+  enderecoEstoque: string | null;
 }
 
 export interface ProdutosPorMarcaResponse {

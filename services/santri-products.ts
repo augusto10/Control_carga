@@ -80,6 +80,9 @@ function readBarcodeCandidates(record: Record<string, unknown>): string[] {
 }
 
 function readClosedBoxData(raw: Record<string, unknown>, source: Record<string, unknown>) {
+  const multiploVenda = Number(readString(source, [
+    'MULTIPLO_VENDA', 'multiplo_venda', 'multiploVenda', 'MULTIPLO', 'multiplo',
+  ]) || 0);
   const directBarcode = readString(source, [
     'CODIGO_BARRAS_CAIXA_FECHADA',
     'codigo_barras_caixa_fechada',
@@ -115,15 +118,15 @@ function readClosedBoxData(raw: Record<string, unknown>, source: Record<string, 
         'quantidadeCaixaFechada',
       ]);
 
-      if (barcode && quantity && Number(quantity) > 0) {
+      if (barcode && quantity && multiploVenda > 1 && Number(quantity) === multiploVenda) {
         return { barcode, quantity: Number(quantity) };
       }
     }
   }
 
   return {
-    barcode: directBarcode,
-    quantity: directQuantity && Number(directQuantity) > 0 ? Number(directQuantity) : null,
+    barcode: multiploVenda > 1 && Number(directQuantity) === multiploVenda ? directBarcode : null,
+    quantity: multiploVenda > 1 && Number(directQuantity) === multiploVenda ? multiploVenda : null,
   };
 }
 
@@ -197,7 +200,22 @@ export function mapSantriProductToEtiqueta(payload: unknown, produtoId: string):
   const codigoBarras = barcodeCandidates.find((value) => analyzeBarcode(value).isValid) || barcodeCandidates[0] || null;
   const analysis = analyzeBarcode(codigoBarras);
   const closedBox = readClosedBoxData(raw, source);
+  const codigosCaixa = [raw.codigos_auxiliares, raw.codigosAuxiliares, source.codigos_auxiliares, source.codigosAuxiliares]
+    .filter(Array.isArray).flatMap((lista) => lista as Record<string, unknown>[])
+    .map((item) => ({
+      codigo: readString(item, ['CODIGO_BARRAS', 'codigo_barras', 'codigoBarras', 'CODIGO_BARRAS_CAIXA_FECHADA']),
+      quantidade: Number(readString(item, ['QUANTIDADE_CAIXA_FECHADA', 'quantidade_caixa_fechada', 'quantidadeCaixaFechada']) || 0),
+    })).filter((item): item is { codigo: string; quantidade: number } => Boolean(item.codigo) && item.quantidade > 1);
   const resolvedProdutoId = readString(source, ['id', 'produto_id', 'produtoId', 'PRODUTO_ID']) || produtoId;
+  // Endereço de retirada: primeira referência ativa (o endpoint já ordena por
+  // ORDEM_ID NULLS LAST e filtra por empresa_id quando informado).
+  const enderecos = raw.enderecos_estoque ?? raw.enderecosEstoque;
+  const primeiroEndereco = Array.isArray(enderecos) && enderecos.length
+    ? enderecos[0] as Record<string, unknown>
+    : null;
+  const enderecoEstoque = primeiroEndereco
+    ? readString(primeiroEndereco, ['NOME', 'nome', 'REFERENCIA_NOME'])
+    : null;
   const stock = companyRecord(raw, '1');
   const quantidadeEstoque = readNumber(
     stock.ESTOQUE_FISICO ??
@@ -216,6 +234,7 @@ export function mapSantriProductToEtiqueta(payload: unknown, produtoId: string):
 
   return {
     produtoId: resolvedProdutoId,
+    unidadeVenda: readString(source, ['UNIDADE_VENDA', 'unidade_venda', 'unidadeVenda', 'UNIDADE', 'unidade']),
     codigoAdm,
     nome,
     marca,
@@ -225,7 +244,9 @@ export function mapSantriProductToEtiqueta(payload: unknown, produtoId: string):
     barcodeType: analysis.type,
     codigoBarrasCaixaFechada: closedBox.barcode,
     quantidadeCaixaFechada: closedBox.quantity,
+    codigosCaixa,
     quantidadeEstoque,
+    enderecoEstoque,
   };
 }
 

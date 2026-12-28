@@ -1,32 +1,42 @@
 import type { ItemBipagem } from '@/types/bipagem';
 
 type ProdutoCatalogo = {
+  unidadeVenda?: string | null;
+  codigosCaixa?: Array<{ codigo: string; quantidade: number }>;
   codigoBarras?: string | null;
   codigoBarrasCaixaFechada?: string | null;
+  quantidadeCaixaFechada?: number | null;
   imagemUrl?: string | null;
   codigoAdm?: string | null;
   quantidadeEstoque?: number | null;
   marca?: string | null;
+  enderecoEstoque?: string | null;
 };
 
 export type EnriquecimentoProduto = {
+  unidadeVenda: string | null;
+  codigosCaixa: Array<{ codigo: string; quantidade: number }>;
   codigosBarras: string[];
   codigoBarrasProduto: string | null;
   codigoBarrasCaixaFechada: string | null;
+  quantidadeCaixaFechada: number | null;
   imagemUrl: string | null;
   codigoAdm: string | null;
   quantidadeEstoque: number | null;
   marca: string | null;
+  enderecoEstoque: string | null;
 };
 
 function adicionarCodigo(codigos: Set<string>, valor: unknown) {
   if (typeof valor === 'string' && valor.trim()) codigos.add(valor.trim());
 }
 
-// Busca no catálogo Santri (/api/etiquetas/produto/{id}) os códigos de barras
-// físicos de cada produto (EAN/GTIN da embalagem e da caixa fechada) e os
-// agrega em item.codigosBarras. O CODIGO_BARRAS que vem em itens_separacoes
-// não é o código impresso na embalagem — por isso o enriquecimento.
+// Busca no catálogo Santri (/api/etiquetas/produto/{id}) os dados de produto
+// usados na bipagem: códigos de barras físicos (EAN/GTIN da embalagem e da
+// caixa fechada), foto, marca, estoque e o endereço fino de retirada
+// (enderecos_estoque do /completo — fonte única, sem fallback).
+// O CODIGO_BARRAS que vem em itens_separacoes não é o código impresso na
+// embalagem — por isso o enriquecimento.
 // Falhas por produto são ignoradas: o item mantém os códigos do pedido.
 export async function enriquecerItensComCodigosCatalogo(
   itens: ItemBipagem[],
@@ -43,6 +53,10 @@ export async function enriquecerItensComCodigosCatalogo(
       let quantidadeEstoque = item.quantidadeEstoque ?? null;
       let marca = item.marca ?? null;
       let codigoBarrasCaixaFechada = item.codigoBarrasCaixaFechada ?? null;
+      let codigosCaixa = item.codigosCaixa ?? [];
+      let quantidadeCaixaFechada = item.quantidadeCaixaFechada ?? null;
+      let enderecoEstoque = item.enderecoEstoque ?? null;
+      let unidadeVenda = item.unidadeVenda ?? null;
 
       try {
         // A tela de bipagem aguarda este enriquecimento — sem timeout uma
@@ -56,6 +70,11 @@ export async function enriquecerItensComCodigosCatalogo(
         );
         if (response.ok) {
           const produto = (await response.json()) as ProdutoCatalogo;
+          if (typeof produto.unidadeVenda === 'string' && produto.unidadeVenda.trim()) {
+            unidadeVenda = produto.unidadeVenda.trim();
+          }
+          codigosCaixa = Array.isArray(produto.codigosCaixa) ? produto.codigosCaixa : [];
+          codigosCaixa.forEach((caixa) => adicionarCodigo(codigos, caixa.codigo));
           adicionarCodigo(codigos, produto.codigoBarras);
           adicionarCodigo(codigos, produto.codigoBarrasCaixaFechada);
           if (typeof produto.codigoBarras === 'string' && produto.codigoBarras.trim()) {
@@ -76,12 +95,19 @@ export async function enriquecerItensComCodigosCatalogo(
           if (typeof produto.codigoBarrasCaixaFechada === 'string' && produto.codigoBarrasCaixaFechada.trim()) {
             codigoBarrasCaixaFechada = produto.codigoBarrasCaixaFechada.trim();
           }
+          if (typeof produto.quantidadeCaixaFechada === 'number' && Number.isFinite(produto.quantidadeCaixaFechada)) {
+            quantidadeCaixaFechada = produto.quantidadeCaixaFechada;
+          }
+          if (typeof produto.enderecoEstoque === 'string' && produto.enderecoEstoque.trim()) {
+            enderecoEstoque = produto.enderecoEstoque.trim();
+          }
         }
       } catch {
         // catálogo indisponível: mantém apenas os códigos vindos do pedido
       }
 
       resultado.set(item.produtoId, {
+        unidadeVenda,
         codigosBarras: Array.from(codigos),
         codigoBarrasProduto,
         imagemUrl,
@@ -89,6 +115,9 @@ export async function enriquecerItensComCodigosCatalogo(
         quantidadeEstoque,
         marca,
         codigoBarrasCaixaFechada,
+        codigosCaixa,
+        quantidadeCaixaFechada,
+        enderecoEstoque,
       });
     }),
   );
@@ -107,6 +136,7 @@ export function aplicarCodigosCatalogo(
     return dados
       ? {
           ...item,
+          unidadeVenda: dados.unidadeVenda,
           codigosBarras: dados.codigosBarras,
           codigoBarrasProduto: dados.codigoBarrasProduto,
           imagemUrl: dados.imagemUrl,
@@ -114,6 +144,9 @@ export function aplicarCodigosCatalogo(
           quantidadeEstoque: dados.quantidadeEstoque,
           marca: dados.marca,
           codigoBarrasCaixaFechada: dados.codigoBarrasCaixaFechada,
+          codigosCaixa: dados.codigosCaixa,
+          quantidadeCaixaFechada: dados.quantidadeCaixaFechada,
+          enderecoEstoque: dados.enderecoEstoque,
         }
       : item;
   });
