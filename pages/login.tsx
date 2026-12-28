@@ -75,18 +75,18 @@ export default function Login() {
       </Head>
       
       <Box
+        className="logistics-login"
         sx={{
           minHeight: '100vh',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
           alignItems: 'center',
-          background: 'linear-gradient(rgba(15, 23, 42, 0.7), rgba(15, 23, 42, 0.7)), url("https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&q=80&w=2000") no-repeat center center fixed',
-          backgroundSize: 'cover',
-          width: '100vw',
-          position: 'absolute',
-          top: 0,
-          left: 0,
+          background: '#0E203C',
+          width: '100%',
+          position: 'relative',
+          overflow: 'hidden',
+          py: { xs: 3, sm: 5 },
         }}
       >
         <Container component="main" maxWidth="xs" sx={{ zIndex: 1, position: 'relative' }}>
@@ -97,19 +97,21 @@ export default function Login() {
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              backgroundColor: 'rgba(255, 255, 255, 0.9)',
+              backgroundColor: '#FFFFFF',
               borderRadius: 3,
-              boxShadow: '0 8px 32px 0 rgba(31, 38, 135, 0.37)',
-              backdropFilter: 'blur(4px)',
-              border: '1px solid rgba(255, 255, 255, 0.18)',
+              boxShadow: '0 16px 48px rgba(0, 0, 0, 0.16)',
+              border: '1px solid #E5EAF4',
             }}
           >
-            <Box sx={{ mb: 2, bgcolor: 'primary.main', p: 1.5, borderRadius: '50%' }}>
+            <Box sx={{ mb: 2, bgcolor: 'secondary.main', p: 1.5, borderRadius: 2 }}>
               <LockOutlinedIcon sx={{ color: 'white' }} />
             </Box>
             
-            <Typography component="h1" variant="h4" sx={{ mb: 3, fontWeight: 'bold', color: 'primary.main' }}>
+            <Typography component="h1" variant="h4" sx={{ mb: 1, fontWeight: 800, color: 'text.primary', textAlign: 'center' }}>
               Controle de Carga
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+              Logística e transportes
             </Typography>
 
             {errorLocal && (

@@ -6,9 +6,9 @@ import {
   ShoppingCart, 
   FileText, 
   Truck, 
+  PackageCheck,
   Users, 
   Settings, 
-  Menu,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -21,7 +21,8 @@ import {
   Tags,
   Bot,
   Wallet,
-  ScanLine
+  ScanLine,
+  ShoppingBasket
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { clsx, type ClassValue } from 'clsx';
@@ -71,7 +72,7 @@ export function AppLayout({
 
   const menuItems = [
     { name: 'Início', icon: LayoutDashboard, href: '/', exact: true },
-    { name: 'Minha Separação', icon: ScanLine, href: '/separador', roles: ['SEPARADOR', 'ADMIN'] },
+    { name: 'Minha Separação', icon: ClipboardList, href: '/separador', roles: ['SEPARADOR', 'ADMIN'] },
     { name: 'Painéis', icon: LayoutDashboard, href: '/paineis' },
     { 
       name: 'Pedidos', 
@@ -230,7 +231,7 @@ export function AppLayout({
   const sidebarExpanded = !sidebarCollapsed || sidebarHoverExpanded;
 
   return (
-    <div className="app-viewport-h overscroll-none overflow-hidden bg-app-bg flex text-textMain">
+    <div className="logistics-app app-viewport-h overscroll-none overflow-hidden bg-app-bg flex text-textMain">
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
         <div 
@@ -252,22 +253,22 @@ export function AppLayout({
           }
         }}
         className={cn(
-        "fixed inset-y-0 left-0 bg-white border-r border-slate-200 z-50 transition-all duration-300 md:translate-x-0 md:static md:block",
+        "logistics-sidebar fixed inset-y-0 left-0 z-50 transition-all duration-300 md:translate-x-0 md:static md:block",
         sidebarExpanded ? "w-64 md:w-64" : "w-64 md:w-20",
         sidebarOpen ? "translate-x-0" : "-translate-x-full"
       )}>
-        <div className="flex flex-col h-full">
+        <div className="relative z-10 flex flex-col h-full">
           {/* Logo */}
-          <div className="h-16 flex items-center px-6">
-            {sidebarExpanded && (
-              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-                Navegação
-              </span>
-            )}
+          <div className="logistics-brand flex items-center gap-3 px-6 py-6">
+            <ClipboardList className="h-8 w-8 shrink-0 text-white" strokeWidth={1.8} />
+            <div className={cn("min-w-0", !sidebarExpanded && "md:hidden")}>
+              <p className="text-lg font-bold leading-tight text-white">Control Carga</p>
+              <p className="mt-1 text-xs text-blue-200">Logística e transportes</p>
+            </div>
           </div>
 
           {/* Navigation */}
-          <nav className="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
+          <nav className="logistics-navigation flex-1 px-3 py-5 space-y-1 overflow-y-auto">
             {menuItems
               .filter((item: any) => {
                 if (hiddenMenuNames.has(item.name)) return false;
@@ -288,11 +289,11 @@ export function AppLayout({
                         className={cn(
                           "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 group",
                           !sidebarExpanded && "md:justify-center md:px-2",
-                          activeTop ? "bg-primary text-white" : "text-textMuted hover:bg-slate-50 hover:text-textMain"
+                          activeTop ? "logistics-nav-active bg-primary text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"
                         )}
                         title={!sidebarExpanded ? item.name : undefined}
                       >
-                        <ItemIcon className={cn("w-5 h-5", activeTop ? "text-white" : "text-textMuted group-hover:text-primary")} />
+                        <ItemIcon className="w-5 h-5 shrink-0 text-current" />
                         <span className={cn("truncate", !sidebarExpanded && "md:hidden")}>{item.name}</span>
                         {activeTop && sidebarExpanded && <ChevronRight className="w-4 h-4 ml-auto" />}
                       </Link>
@@ -310,11 +311,11 @@ export function AppLayout({
                         className={cn(
                           "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200",
                           !sidebarExpanded && "md:justify-center md:px-2",
-                          activeTop ? "bg-primary text-white" : "text-textMuted hover:bg-slate-50 hover:text-textMain"
+                          activeTop ? "logistics-nav-active bg-primary text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"
                         )}
                         title={!sidebarExpanded ? item.name : undefined}
                       >
-                        <ItemIcon className={cn("w-5 h-5", activeTop ? "text-white" : "text-textMuted group-hover:text-primary")} />
+                        <ItemIcon className="w-5 h-5 shrink-0 text-current" />
                         <span className={cn("truncate", !sidebarExpanded && "md:hidden")}>{item.name}</span>
                         {sidebarExpanded && (
                           <ChevronDown className={cn("w-4 h-4 ml-auto transition-transform", open ? "rotate-180" : "")} />
@@ -338,10 +339,10 @@ export function AppLayout({
                                 href={c.href}
                                 className={cn(
                                   "flex items-center gap-2 px-3 py-2 rounded-md text-sm transition-all duration-200",
-                                  subActive ? "bg-primary/10 text-primary" : "text-textMuted hover:bg-slate-50 hover:text-textMain"
+                                  subActive ? "bg-white/15 text-white" : "text-blue-100 hover:bg-white/10 hover:text-white"
                                 )}
                               >
-                                <div className={cn("w-1.5 h-1.5 rounded-full", subActive ? "bg-primary" : "bg-slate-300")} />
+                                <div className={cn("w-1.5 h-1.5 rounded-full", subActive ? "bg-blue-300" : "bg-slate-400")} />
                                 <span className="truncate">{c.name}</span>
                               </Link>
                             );
@@ -354,9 +355,9 @@ export function AppLayout({
           </nav>
 
           {/* User Profile Footer */}
-          <div className="p-4 border-t border-slate-100">
+          <div role="button" tabIndex={0} onClick={() => router.push('/perfil')} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') router.push('/perfil'); }} className="w-full p-4 border-t border-white/10 text-left cursor-pointer">
             <div className={cn(
-              "p-2 rounded-xl bg-slate-50 border border-slate-100",
+              "p-2 rounded-xl bg-white/5 border border-white/10 text-white",
               !sidebarExpanded ? "flex justify-center" : "flex items-center gap-3"
             )}>
               <div className="w-10 h-10 rounded-full bg-slate-200 flex items-center justify-center overflow-hidden border-2 border-white">
@@ -370,11 +371,11 @@ export function AppLayout({
                 <>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold truncate">{user?.nome || 'Usuário'}</p>
-                    <p className="text-xs text-textMuted truncate">{user?.email || 'admin@sistema.com'}</p>
+                    <p className="text-xs text-blue-200 truncate">{user?.email || 'admin@sistema.com'}</p>
                   </div>
                   <button
                     onClick={logout}
-                    className="p-1.5 rounded-lg text-textMuted hover:text-danger hover:bg-danger/5 transition-colors"
+                    className="p-1.5 rounded-lg text-blue-200 hover:text-red-300 hover:bg-white/10 transition-colors"
                     title="Sair"
                   >
                     <LogOut className="w-4 h-4" />
@@ -390,14 +391,8 @@ export function AppLayout({
       <div className="flex-1 flex flex-col min-w-0">
         {/* Header — ocultável por página (hideTopBar), ex.: bipagem no coletor */}
         {!hideTopBar && (
-        <header className="h-16 bg-white/80 backdrop-blur-md border-b border-slate-200 flex items-center justify-between px-4 md:px-8 sticky top-0 z-30">
+        <header className="logistics-topbar h-16 flex items-center justify-between px-4 md:px-8 sticky top-0 z-30">
           <div className="flex items-center gap-4">
-            <button 
-              className="md:hidden p-2 rounded-lg hover:bg-slate-100 transition-colors"
-              onClick={() => setSidebarOpen(true)}
-            >
-              <Menu className="w-6 h-6" />
-            </button>
             <button
               className="hidden md:inline-flex p-2 rounded-lg hover:bg-slate-100 transition-colors"
               onClick={handleToggleSidebarCollapsed}
@@ -413,7 +408,7 @@ export function AppLayout({
               <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center shadow-primary/20 shadow-lg">
                 <Truck className="w-5 h-5 text-white" />
               </div>
-              <span className="font-bold text-xl tracking-tight">Control<span className="text-primary">Carga</span></span>
+              <span className="font-bold text-xl tracking-tight">Control Carga</span>
             </div>
           </div>
 
@@ -434,7 +429,7 @@ export function AppLayout({
         )}
 
         {/* Main Content */}
-        <main className="flex-1 p-4 md:p-8 overflow-y-auto">
+        <main className="logistics-content flex-1 p-4 md:p-8 overflow-y-auto">
           <div className={cn(
             "mx-auto h-full animate-in fade-in duration-500",
             fluid ? "max-w-none" : "max-w-7xl"
@@ -459,9 +454,9 @@ export function AppLayout({
                     </nav>
                   )}
 
-                  <div className="rounded-2xl border border-white/40 bg-white/70 backdrop-blur-md shadow-sm px-5 py-4 md:px-6 md:py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-slate-900">
+                      <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight text-textMain">
                         {title}
                       </h1>
                       {subtitle && (

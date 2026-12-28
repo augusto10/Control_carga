@@ -5,6 +5,7 @@ import { api } from '../services/api';
 import { User, USER_TYPES, LoginCredentials, AuthError } from '../types/auth-types';
 import { AuthState, AuthContextType } from '../types/auth-context';
 import { PUBLIC_ROUTES } from '../lib/public-routes';
+import { falhaTemporariaDeAutenticacao } from '../lib/auth-network';
 
 const removeCookie = (name: string): void => {
   if (typeof window !== 'undefined') {
@@ -393,6 +394,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
       
     } catch (error) {
       console.error('[AuthContext] Erro ao verificar expiração do token:', error);
+
+      // Uma queda de rede não invalida a sessão já aberta. O separador precisa
+      // continuar bipando para que o progresso seja salvo no aparelho.
+      if (falhaTemporariaDeAutenticacao(error)) return true;
       
       // Em caso de erro, apenas atualiza o estado sem redirecionar
       // O redirecionamento será tratado pelo componente ProtectedRoute

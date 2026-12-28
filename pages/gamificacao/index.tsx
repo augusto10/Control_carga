@@ -109,7 +109,7 @@ function GamificacaoPage() {
   });
 
   const glassStyles = {
-    background: alpha('#ffffff', 0.7),
+    background: '#FFFFFF',
     backdropFilter: 'blur(12px)',
     border: `1px solid ${alpha('#ffffff', 0.3)}`,
     boxShadow: `0 8px 32px 0 ${alpha('#1e293b', 0.1)}`,
@@ -181,7 +181,7 @@ function GamificacaoPage() {
           display: 'flex', 
           alignItems: 'center', 
           justifyContent: 'center',
-          background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)'
+          background: '#F3F5FC'
         }}>
           <Stack spacing={3} alignItems="center">
             <Box sx={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -215,7 +215,7 @@ function GamificacaoPage() {
     
       <Box sx={{ 
         minHeight: '100vh',
-        background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
+        background: '#F3F5FC',
         pt: { xs: 2, md: 4 },
         pb: { xs: 4, md: 6 }
       }}>
@@ -242,7 +242,7 @@ function GamificacaoPage() {
                 height: 56, 
                 borderRadius: 3,
                 boxShadow: '0 8px 16px rgba(37, 99, 235, 0.2)',
-                background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                background: '#2179D8',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center'
@@ -285,7 +285,7 @@ function GamificacaoPage() {
                     fontWeight: 700,
                     textTransform: 'none',
                     boxShadow: '0 8px 20px rgba(37, 99, 235, 0.3)',
-                    background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                    background: '#2179D8',
                     '&:hover': { boxShadow: '0 10px 25px rgba(37, 99, 235, 0.4)' }
                   }}
                 >
@@ -564,7 +564,7 @@ function GamificacaoPage() {
                   sx: {
                     borderRadius: '24px',
                     p: 1,
-                    background: alpha('#ffffff', 0.9),
+                    background: '#FFFFFF',
                     backdropFilter: 'blur(16px)',
                     boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
                     border: `1px solid ${alpha('#ffffff', 0.5)}`
@@ -693,7 +693,7 @@ function GamificacaoPage() {
                       px: 4,
                       textTransform: 'none',
                       boxShadow: '0 8px 20px rgba(37, 99, 235, 0.3)',
-                      background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                      background: '#2179D8',
                       '&:hover': { 
                         boxShadow: '0 10px 25px rgba(37, 99, 235, 0.4)',
                         transform: 'translateY(-1px)'

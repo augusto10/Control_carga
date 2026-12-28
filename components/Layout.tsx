@@ -95,7 +95,7 @@ const openedMixin = (theme: Theme): CSSObject => ({
     duration: theme.transitions.duration.enteringScreen,
   }),
   overflowX: 'hidden',
-  backgroundColor: 'rgba(255, 255, 255, 0.9)',
+  backgroundColor: '#0E203C',
   backdropFilter: 'blur(12px)',
   boxShadow: '4px 0 20px rgba(0,0,0,0.04)',
   borderRight: '1px solid rgba(226, 232, 240, 0.8)',
@@ -112,7 +112,7 @@ const closedMixin = (theme: Theme): CSSObject => ({
   [theme.breakpoints.up('sm')]: {
     width: `calc(${theme.spacing(8)} + 1px)`,
   },
-  backgroundColor: 'rgba(255, 255, 255, 0.9)',
+  backgroundColor: '#0E203C',
   backdropFilter: 'blur(12px)',
   boxShadow: '4px 0 20px rgba(0,0,0,0.04)',
   borderRight: '1px solid rgba(226, 232, 240, 0.8)',
@@ -125,7 +125,7 @@ const DrawerHeader = styled('div')(({ theme }) => ({
   padding: theme.spacing(0, 1),
   ...theme.mixins.toolbar,
   background: 'transparent',
-  color: '#1e293b',
+  color: '#DBEAFE',
   position: 'relative',
   marginBottom: theme.spacing(2),
 }));
@@ -142,8 +142,8 @@ const AppBar = styled(MuiAppBar, {
     easing: theme.transitions.easing.sharp,
     duration: theme.transitions.duration.leavingScreen,
   }),
-  background: 'rgba(255, 255, 255, 0.8)',
-  color: '#1e293b',
+  background: '#0E203C',
+  color: '#DBEAFE',
   boxShadow: '0 4px 20px rgba(0, 0, 0, 0.03)',
   backdropFilter: 'blur(12px)',
   borderBottom: '1px solid rgba(226, 232, 240, 0.8)',
@@ -174,7 +174,7 @@ const StyledDrawer = styled(Drawer, {
       duration: theme.transitions.duration.enteringScreen,
     }),
     borderRight: 'none',
-    background: 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+    background: '#0E203C',
     boxShadow: '4px 0 20px rgba(0, 0, 0, 0.08)',
     backdropFilter: 'blur(8px)',
     ...(open ? openedMixin(theme) : closedMixin(theme)),
@@ -218,7 +218,7 @@ const MenuItemButton = styled(ListItemButton)(({ theme }) => ({
       transform: 'scale(1.06)',
     },
   '& .MuiListItemText-primary': {
-    color: '#1e293b',
+    color: '#DBEAFE',
     fontWeight: 700,
   },
   // Ensure full word visibility
@@ -245,7 +245,7 @@ const MenuItemButton = styled(ListItemButton)(({ theme }) => ({
     color: '#1976d2',
   },
   '& .MuiListItemText-primary': {
-    color: '#1e293b', 
+    color: '#DBEAFE',
     fontWeight: 600,
   },
 },
@@ -270,7 +270,7 @@ const SubMenuItemButton = styled(MenuItemButton)(({ theme }) => ({
       transform: 'scale(1.03)'
     },
     '& .MuiListItemText-primary': {
-      color: '#1e293b', 
+      color: '#DBEAFE',
       fontWeight: 600,
     },
   },
@@ -278,7 +278,7 @@ const SubMenuItemButton = styled(MenuItemButton)(({ theme }) => ({
     transform: 'translateX(1px)',
     background: 'rgba(25, 118, 210, 0.02)',
     '& .MuiListItemText-primary': {
-      color: '#1e293b',
+      color: '#DBEAFE',
     },
   },
 }));
@@ -755,7 +755,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   return (
     <GlobalBackground>
-      <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+      <Box className="logistics-legacy" sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
       <AppBar position="fixed" open={!isMobile && open} elevation={0}>
         {/* Adicionado elevation={0} para remover a sombra padrão do AppBar */}
         <Toolbar sx={{ minHeight: { xs: 56, sm: 64 } }}>
@@ -889,7 +889,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
             sx: {
               width: '85%',
               maxWidth: drawerWidth,
-              background: 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+              background: '#0E203C',
               borderRight: 'none',
               boxShadow: '4px 0 20px rgba(0,0,0,0.1)',
             },
@@ -979,7 +979,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
                     noWrap
                     sx={{
                       fontWeight: 600,
-                      color: '#1e293b',
+                      color: '#DBEAFE',
                       fontFamily: '"Inter", "Roboto", "Helvetica", "Arial", sans-serif'
                     }}
                   >
@@ -1020,7 +1020,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
             overflow: 'auto', 
             height: 'calc(100vh - 64px)', 
             py: 2,
-            background: 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)'
+            background: '#0E203C'
           }}>
             <List>
               {menuItems
@@ -1078,7 +1078,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
                     noWrap
                     sx={{
                       fontWeight: 600,
-                      color: '#1e293b',
+                      color: '#DBEAFE',
                       fontFamily: '"Inter", "Roboto", "Helvetica", "Arial", sans-serif'
                     }}
                   >

@@ -85,6 +85,8 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
         admCodigoSeparador: usuario.codigoAdm,
         admSenhaSeparador: usuario.senhaAdm,
         produtos,
+        totalUnidadesSeparadas: (body.itens || []).reduce((total, item) => total + Math.max(0, Number(item.quantidadeBipada) || 0), 0),
+        totalUnidadesFaltantes: (body.itens || []).reduce((total, item) => total + Math.max(0, (Number(item.quantidadePedida) || 0) - (Number(item.quantidadeBipada) || 0)), 0),
       }));
     } catch (erroJob) {
       if (erroJob instanceof Error && erroJob.message === ERRO_JOB_EM_ANDAMENTO) {
@@ -119,8 +121,8 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
       job: { id: job.id, type: job.type, status: job.status },
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Erro interno do servidor';
-    return res.status(500).json({ success: false, message });
+    console.error('[separador/concluir] Falha ao criar job:', error);
+    return res.status(500).json({ success: false, message: 'Não foi possível concluir a separação. Tente novamente.' });
   }
 }
 

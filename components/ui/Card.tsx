@@ -14,7 +14,7 @@ interface CardProps {
 
 export function Card({ children, className, noPadding }: CardProps) {
   return (
-    <div className={cn('bg-white rounded-xl border border-slate-200 overflow-hidden', className)}>
+    <div className={cn('bg-white rounded-xl border border-slate-100 shadow-soft overflow-hidden', className)}>
       <div className={cn(noPadding ? '' : 'p-6')}>{children}</div>
     </div>
   );

@@ -142,7 +142,7 @@ const AndroidScanner: React.FC<AndroidScannerProps> = ({
                 borderRadius: '10px',
                 textTransform: 'none',
                 fontWeight: 700,
-                background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                background: '#2179D8',
               }}
             >
               Confirmar
@@ -209,7 +209,7 @@ const AndroidScanner: React.FC<AndroidScannerProps> = ({
               borderRadius: '10px',
               textTransform: 'none',
               fontWeight: 700,
-              background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+              background: '#2179D8',
             }}
           >
             Confirmar

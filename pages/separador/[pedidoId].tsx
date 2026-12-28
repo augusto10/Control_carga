@@ -6,6 +6,7 @@ import { BipagemSequencial } from '@/components/separacao/BipagemSequencial';
 import { USER_TYPES } from '@/types/auth-types';
 import type { TipoUsuario } from '@prisma/client';
 import type { ItemBipagem, ResumoPedidoBipagem } from '@/types/bipagem';
+import { useAuth } from '@/contexts/AuthContext';
 import { aplicarCodigosCatalogo, enriquecerItensComCodigosCatalogo } from '@/lib/bipagem-catalogo';
 import { chaveBipagemLocal, lerBipagemLocal, limparBipagemLocal, salvarBipagemLocal } from '@/lib/bipagem-local';
 import { cn } from '@/utils/cn';
@@ -102,6 +103,7 @@ function montarItens(
       nome: textoOu(item.PRODUTO_NOME ?? item.produto_nome, `Produto ${produtoId}`),
       quantidadePedida: quantidade,
       quantidadeBipada: 0,
+      unidadeVenda: textoOu(item.UNIDADE_VENDA ?? item.unidade_venda ?? item.UNIDADE ?? item.unidade, 'UN'),
     });
   });
 
@@ -112,11 +114,14 @@ function montarItens(
 const collatorNome = new Intl.Collator('pt-BR', { sensitivity: 'base' });
 
 function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
+  const { user } = useAuth();
   const router = useRouter();
   const [resumo, setResumo] = useState<ResumoPedidoBipagem | null>(null);
   const [itens, setItens] = useState<ItemBipagem[]>([]);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
+  const [online, setOnline] = useState(true);
+  const [salvamentoLocalFalhou, setSalvamentoLocalFalhou] = useState(false);
   const [concluindo, setConcluindo] = useState(false);
   // Alteração de quantidade: pendentes marcadas na tela (produtoId →
   // total encontrado) e o job ALTERAR_QTD_ITENS_SEPARACAO em andamento.
@@ -255,6 +260,17 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pedidoId, router]);
 
+  useEffect(() => {
+    const atualizarConexao = () => setOnline(navigator.onLine);
+    atualizarConexao();
+    window.addEventListener('online', atualizarConexao);
+    window.addEventListener('offline', atualizarConexao);
+    return () => {
+      window.removeEventListener('online', atualizarConexao);
+      window.removeEventListener('offline', atualizarConexao);
+    };
+  }, []);
+
   // Persiste cada alteração de bipagem: se o coletor recarregar, suspender ou
   // perder a aba, o progresso volta intacto no próximo carregamento.
   useEffect(() => {
@@ -263,7 +279,7 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
     itens.forEach((item) => {
       if (item.quantidadeBipada > 0) quantidades[item.produtoId] = item.quantidadeBipada;
     });
-    salvarBipagemLocal(chaveBipagemLocal(pedidoId), quantidades);
+    setSalvamentoLocalFalhou(!salvarBipagemLocal(chaveBipagemLocal(pedidoId), quantidades));
   }, [itens, pedidoId]);
 
   // Snapshot dos itens para o resumo de sucesso (nomes e metas antigas)
@@ -376,9 +392,7 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
           await carregar();
         } else if (status === 'FAILED' || status === 'CANCELLED') {
           setAlteracaoSucesso(null);
-          setAlteracaoErro(
-            data?.job?.errorMessage || 'A automação de alteração falhou. Ajuste e tente de novo.'
-          );
+          setAlteracaoErro('Não foi possível alterar as quantidades. Tente novamente ou avise o responsável.');
         }
       } catch {
         if (!cancelado) setTimeout(verificar, 3000); // rede instável: tenta de novo
@@ -447,7 +461,7 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
   // a declaração inteira e a barra sobrepõe o card). overflow-hidden
   // impede que conteúdo excedente invada a área da barra.
   return (
-    <div className="flex h-full flex-col overflow-hidden pb-[5.5rem]">
+    <div className="flex h-full flex-col overflow-hidden">
       {/* Header compacto: o produto é o protagonista da tela */}
       <div className="mb-3 flex shrink-0 items-center gap-2.5">
         <button
@@ -459,33 +473,26 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
           <ArrowLeft className="h-4 w-4" />
         </button>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-sm font-bold text-slate-900">
-            Pedido #{pedidoId}
-            {resumo?.separacaoId ? (
-              <span className="font-medium text-slate-500"> · Sep. #{resumo.separacaoId}</span>
-            ) : null}
+          <h1 className="truncate text-base font-bold text-slate-900">
+            Pedido {Number(pedidoId).toLocaleString('pt-BR').replace(/,/g, '.')}
           </h1>
-          {resumo ? (
-            <>
-              <p className="truncate text-[11px] font-medium text-slate-700">
-                {resumo.nomeFantasia || resumo.clienteNome || '—'}
-              </p>
-              <p className="truncate text-[11px] text-slate-500">
-                {[
-                  resumo.localNome,
-                  resumo.dataHoraRecebimento ? formatarDataHora(resumo.dataHoraRecebimento) : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ') || '\u00a0'}
-              </p>
-            </>
-          ) : (
-            <p className="truncate text-[11px] text-slate-500">Carregando dados do pedido...</p>
-          )}
+          <p className="truncate text-sm font-semibold text-slate-700">Separador: {user?.nome || '—'}</p>
+          <p className="text-sm font-medium text-slate-700">Progresso: {itens.filter((item) => item.quantidadeBipada >= item.quantidadePedida).length}/{itens.length} itens</p>
+          {resumo?.dataHoraRecebimento ? (
+            <p className="truncate text-[11px] text-slate-500">{formatarDataHora(resumo.dataHoraRecebimento)}</p>
+          ) : null}
         </div>
       </div>
 
+
       <div className="flex min-h-0 flex-1 flex-col">
+        {!online || salvamentoLocalFalhou ? (
+          <div role="status" className="mb-3 shrink-0 rounded-xl bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
+            {salvamentoLocalFalhou
+              ? 'Não foi possível salvar os itens neste aparelho. Mantenha a tela aberta até recuperar a conexão.'
+              : 'Sem internet. Os itens bipados estão salvos neste aparelho; conclua quando a conexão voltar.'}
+          </div>
+        ) : null}
         {erro ? (
           <div className="mb-3 shrink-0 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">{erro}</div>
         ) : null}
@@ -639,7 +646,7 @@ const SeparadorPedidoPage: PageWithFlags = () => {
   return (
     <>
       <Head>
-        <title>{`Pedido #${pedidoId} - Separação - ControlCarga`}</title>
+        <title>{`Pedido ${Number(pedidoId).toLocaleString('pt-BR').replace(/,/g, '.')} - Separa+`}</title>
       </Head>
       <SeparacaoPedidoContent pedidoId={pedidoId} />
     </>

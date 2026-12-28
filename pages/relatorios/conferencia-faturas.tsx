@@ -10,6 +10,7 @@ import { summarize, chartData } from '@/lib/conferencia-faturas/report';
 import { evaluateDocument } from '@/lib/conferencia-faturas/calculate';
 import HorizontalTableScroll from '@/components/conferencia-faturas/HorizontalTableScroll';
 import FreightStatus from '@/components/conferencia-faturas/FreightStatus';
+import SummaryCards from '@/components/conferencia-faturas/SummaryCards';
 import ReferenceTables from '@/components/conferencia-faturas/ReferenceTables';
 import type { ChartData } from '@/components/conferencia-faturas/Charts';
 import { singleLineTableSx } from '@/components/conferencia-faturas/table-styles';
@@ -131,12 +132,7 @@ function ConferenceContent() {
         <Alert severity="success" variant="filled" onClose={() => setReviewNotice(false)} sx={{ width: '100%' }}>Revisão OK</Alert>
       </Snackbar>
       {(loading || working) && <Box role="status" aria-live="polite"><LinearProgress variant={progress.total ? 'determinate' : 'indeterminate'} value={progress.total ? progress.current / progress.total * 100 : undefined} />{progress.total > 0 && <Stack direction="row" alignItems="center" justifyContent="space-between"><Typography variant="body2">{progress.current} de {progress.total} documentos processados</Typography><Button onClick={() => { cancel.current = true; }}>Interromper após o documento atual</Button></Stack>}</Box>}
-      <Grid container spacing={2}>{[
-        { label: 'Total cobrado', value: currency(summary?.chargedCents), detail: `${summary?.count || 0} documentos` },
-        { label: 'Referência calculável', value: currency(summary?.expectedCents), detail: `Cobertura: ${summary?.calculable || 0}/${summary?.count || 0} documentos` },
-        { label: 'Diferença calculável', value: currency(summary?.differenceCents), detail: 'Positiva: cobrado acima da referência' },
-        { label: 'Pendências', value: String(summary?.pending || 0), detail: `${summary?.divergent || 0} documentos divergentes` },
-      ].map((card, index) => <Grid item xs={12} sm={6} lg={3} key={card.label}><Paper variant="outlined" sx={{ p: 2.5, height: '100%', borderRadius: 3, borderColor: '#dbe5ed', borderTop: '3px solid', borderTopColor: index === 3 ? '#c47a19' : index === 2 && (summary?.differenceCents || 0) > 0 ? '#dc2626' : index === 1 ? '#0f766e' : '#2563eb', boxShadow: '0 3px 14px rgba(20,48,72,.035)' }}><Typography variant="body2" color="text.secondary" fontWeight={600}>{card.label}</Typography><Typography variant="h5" fontWeight={750} sx={{ my: 0.75, fontVariantNumeric: 'tabular-nums', color: '#173453' }}>{card.value}</Typography><Typography variant="caption" color="text.secondary">{card.detail}</Typography></Paper></Grid>)}</Grid>
+      <SummaryCards summary={summary} />
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" gap={1} sx={{ borderBottom: '1px solid #dbe5ed', pb: 0.5 }}>
         <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label="Visão da conferência" variant="scrollable"><Tab label="CTRC / CT-e / NOTAS" /><Tab label="Resumo por fatura" /><Tab label="Gráficos" /><Tab label="Referências DF / GO" /></Tabs>
 

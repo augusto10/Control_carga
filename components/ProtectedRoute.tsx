@@ -42,7 +42,8 @@ export default function ProtectedRoute({
     if (
       isAuthenticated &&
       user?.tipo === USER_TYPES.SEPARADOR &&
-      !router.pathname.startsWith('/separador')
+      !router.pathname.startsWith('/separador') &&
+      router.pathname !== '/perfil'
     ) {
       router.replace('/separador');
       return;
@@ -51,7 +52,7 @@ export default function ProtectedRoute({
     // Se está autenticado, verifica as permissões
     if (isAuthenticated && user) {
       const hasPermission = allowedRoles.includes(user.tipo);
-      if (!hasPermission) {
+      if (!hasPermission && !(user.tipo === USER_TYPES.SEPARADOR && router.pathname === '/perfil')) {
         console.log('[ProtectedRoute] Usuário não autorizado, redirecionando...');
         router.replace('/acesso-negado');
       }
@@ -82,13 +83,14 @@ export default function ProtectedRoute({
     isAuthenticated &&
     user?.tipo === USER_TYPES.SEPARADOR &&
     !router.pathname.startsWith('/separador') &&
+    router.pathname !== '/perfil' &&
     !PUBLIC_ROUTES.includes(router.pathname)
   ) {
     return null;
   }
 
   // Se está autenticado mas não tem permissão, não renderiza nada (vai redirecionar)
-  if (isAuthenticated && user && !allowedRoles.includes(user.tipo)) {
+  if (isAuthenticated && user && !allowedRoles.includes(user.tipo) && !(user.tipo === USER_TYPES.SEPARADOR && router.pathname === '/perfil')) {
     return null;
   }
 

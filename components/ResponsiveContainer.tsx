@@ -124,9 +124,9 @@ const ResponsiveContainer: React.FC<ResponsiveContainerProps> = ({
             sx={{
               borderRadius: isMobile ? 2 : 3,
               overflow: 'hidden',
-              background: 'rgba(255, 255, 255, 0.95)',
-              backdropFilter: 'blur(10px)',
-              border: '1px solid rgba(255, 255, 255, 0.2)',
+              background: '#FFFFFF',
+              boxShadow: '0 2px 12px rgba(16,31,56,0.04)',
+              border: '1px solid #E5EAF4',
             }}
           >
             <Box

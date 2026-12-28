@@ -104,6 +104,46 @@ type DashboardResponse = {
 };
 
 const aplicarPrazosDaTabelaDeRotas = async (dashboard: DashboardResponse): Promise<DashboardResponse> => {
+  const alertaNaoEntregue = dashboard.indicadores.find((indicador) => indicador.codigo === 'ALERTAS_NAO_ENTREGUES');
+  if (alertaNaoEntregue?.pedidos.length) {
+    const pedidos = alertaNaoEntregue.pedidos;
+    const [confirmacoes, snapshots] = await Promise.all([
+      prisma.configuracaoSistema.findMany({
+        where: { chave: { startsWith: 'entrega_confirmacao:' } },
+        select: { valor: true },
+      }),
+      prisma.pedidoLogisticaSnapshot.findMany({
+        where: { pedidoId: { in: pedidos.map((pedido) => pedido.pedidoId) } },
+        select: { pedidoId: true, numeroNota: true, numerosNotas: true },
+      }),
+    ]);
+    const normalizarNota = (valor: unknown) => String(valor ?? '').replace(/\D/g, '').replace(/^0+/, '') || '0';
+    const notasEntregues = new Set(confirmacoes.flatMap(({ valor }) => {
+      try {
+        const confirmacao = JSON.parse(valor);
+        return confirmacao.entregue ? [normalizarNota(confirmacao.numeroNota)] : [];
+      } catch {
+        return [];
+      }
+    }));
+    const notasPorPedido = new Map(snapshots.map((snapshot) => [
+      snapshot.pedidoId,
+      [snapshot.numeroNota, ...snapshot.numerosNotas].filter(Boolean),
+    ]));
+    const pendentes = pedidos.filter((pedido) => {
+      const notas = [...new Set([
+        pedido.numeroNota,
+        ...(notasPorPedido.get(pedido.pedidoId) || []),
+      ].filter(Boolean).map(normalizarNota))];
+      return notas.length === 0 || !notas.every((nota) => notasEntregues.has(nota));
+    });
+    dashboard = {
+      ...dashboard,
+      indicadores: dashboard.indicadores.map((indicador) => indicador.codigo === 'ALERTAS_NAO_ENTREGUES'
+        ? { ...indicador, pedidos: pendentes, total: pendentes.length }
+        : indicador),
+    };
+  }
   let rotas: RotaPrazoEntrega[] = [];
   try {
     rotas = await prisma.rotaPrazoEntrega.findMany({

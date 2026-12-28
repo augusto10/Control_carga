@@ -273,7 +273,7 @@ export default function CadastroMateriais() {
                     width: 56, 
                     height: 56, 
                     boxShadow: '0 8px 16px rgba(37, 99, 235, 0.2)',
-                    background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)'
+                    background: '#2179D8'
                   }}>
                     <InventoryIcon sx={{ fontSize: 32 }} />
                   </Avatar>
@@ -298,7 +298,7 @@ export default function CadastroMateriais() {
                     px: 3,
                     py: 1.5,
                     boxShadow: '0 4px 12px rgba(37, 99, 235, 0.2)',
-                    background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                    background: '#2179D8',
                   }}
                 >
                   Novo Material
@@ -651,7 +651,7 @@ export default function CadastroMateriais() {
                 borderRadius: '10px', 
                 px: 3, 
                 fontWeight: 700,
-                background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                background: '#2179D8',
                 boxShadow: '0 4px 12px rgba(37, 99, 235, 0.2)'
               }}
             >

@@ -1,7 +1,11 @@
 import type { ItemBipagem } from '@/types/bipagem';
 
 type ProdutoCatalogo = {
+  unidadeVenda?: string | null;
+  codigosCaixa?: Array<{ codigo: string; quantidade: number }>;
   codigoBarras?: string | null;
+  codigoBarrasPrincipal?: string | null;
+  codigosBarrasProduto?: string[];
   codigoBarrasCaixaFechada?: string | null;
   quantidadeCaixaFechada?: number | null;
   imagemUrl?: string | null;
@@ -12,16 +16,32 @@ type ProdutoCatalogo = {
 };
 
 export type EnriquecimentoProduto = {
+  unidadeVenda: string | null;
+  codigosCaixa: Array<{ codigo: string; quantidade: number }>;
   codigosBarras: string[];
   codigoBarrasProduto: string | null;
   codigoBarrasCaixaFechada: string | null;
   quantidadeCaixaFechada: number | null;
+  caixaMultiploValidada: boolean;
   imagemUrl: string | null;
   codigoAdm: string | null;
   quantidadeEstoque: number | null;
   marca: string | null;
   enderecoEstoque: string | null;
 };
+
+export function admCorrespondeAoItem(item: ItemBipagem, valor: string): boolean {
+  const normalizar = (codigo: string) => codigo.trim().replace(/[.\s]/g, '');
+  return normalizar(valor) === normalizar(item.codigoAdm || item.produtoId);
+}
+
+export function codigoBarrasParaExibicao(item: ItemBipagem): { codigo: string | null; quantidadeCaixa: number | null } {
+  if (item.caixaMultiploValidada && item.codigoBarrasCaixaFechada && (item.quantidadeCaixaFechada ?? 0) > 1) {
+    return { codigo: item.codigoBarrasCaixaFechada, quantidadeCaixa: item.quantidadeCaixaFechada ?? null };
+  }
+  if (item.codigoBarrasProduto) return { codigo: item.codigoBarrasProduto, quantidadeCaixa: null };
+  return { codigo: item.codigoBarras, quantidadeCaixa: null };
+}
 
 function adicionarCodigo(codigos: Set<string>, valor: unknown) {
   if (typeof valor === 'string' && valor.trim()) codigos.add(valor.trim());
@@ -49,8 +69,11 @@ export async function enriquecerItensComCodigosCatalogo(
       let quantidadeEstoque = item.quantidadeEstoque ?? null;
       let marca = item.marca ?? null;
       let codigoBarrasCaixaFechada = item.codigoBarrasCaixaFechada ?? null;
+      let codigosCaixa = item.codigosCaixa ?? [];
       let quantidadeCaixaFechada = item.quantidadeCaixaFechada ?? null;
+      let caixaMultiploValidada = false;
       let enderecoEstoque = item.enderecoEstoque ?? null;
+      let unidadeVenda = item.unidadeVenda ?? null;
 
       try {
         // A tela de bipagem aguarda este enriquecimento — sem timeout uma
@@ -64,11 +87,17 @@ export async function enriquecerItensComCodigosCatalogo(
         );
         if (response.ok) {
           const produto = (await response.json()) as ProdutoCatalogo;
+          if (typeof produto.unidadeVenda === 'string' && produto.unidadeVenda.trim()) {
+            unidadeVenda = produto.unidadeVenda.trim();
+          }
+          codigosCaixa = Array.isArray(produto.codigosCaixa) ? produto.codigosCaixa : [];
+          codigosCaixa.forEach((caixa) => adicionarCodigo(codigos, caixa.codigo));
+          produto.codigosBarrasProduto?.forEach((codigo) => adicionarCodigo(codigos, codigo));
           adicionarCodigo(codigos, produto.codigoBarras);
           adicionarCodigo(codigos, produto.codigoBarrasCaixaFechada);
-          if (typeof produto.codigoBarras === 'string' && produto.codigoBarras.trim()) {
-            codigoBarrasProduto = produto.codigoBarras.trim();
-          }
+          codigoBarrasProduto = typeof produto.codigoBarrasPrincipal === 'string' && produto.codigoBarrasPrincipal.trim()
+            ? produto.codigoBarrasPrincipal.trim()
+            : null;
           if (typeof produto.imagemUrl === 'string' && produto.imagemUrl.trim()) {
             imagemUrl = produto.imagemUrl.trim();
           }
@@ -81,12 +110,11 @@ export async function enriquecerItensComCodigosCatalogo(
           if (typeof produto.marca === 'string' && produto.marca.trim()) {
             marca = produto.marca.trim();
           }
-          if (typeof produto.codigoBarrasCaixaFechada === 'string' && produto.codigoBarrasCaixaFechada.trim()) {
-            codigoBarrasCaixaFechada = produto.codigoBarrasCaixaFechada.trim();
-          }
-          if (typeof produto.quantidadeCaixaFechada === 'number' && Number.isFinite(produto.quantidadeCaixaFechada)) {
-            quantidadeCaixaFechada = produto.quantidadeCaixaFechada;
-          }
+          codigoBarrasCaixaFechada = typeof produto.codigoBarrasCaixaFechada === 'string' && produto.codigoBarrasCaixaFechada.trim()
+            ? produto.codigoBarrasCaixaFechada.trim() : null;
+          quantidadeCaixaFechada = typeof produto.quantidadeCaixaFechada === 'number' && Number.isFinite(produto.quantidadeCaixaFechada)
+            ? produto.quantidadeCaixaFechada : null;
+          caixaMultiploValidada = Boolean(codigoBarrasCaixaFechada && quantidadeCaixaFechada && quantidadeCaixaFechada > 1);
           if (typeof produto.enderecoEstoque === 'string' && produto.enderecoEstoque.trim()) {
             enderecoEstoque = produto.enderecoEstoque.trim();
           }
@@ -96,6 +124,7 @@ export async function enriquecerItensComCodigosCatalogo(
       }
 
       resultado.set(item.produtoId, {
+        unidadeVenda,
         codigosBarras: Array.from(codigos),
         codigoBarrasProduto,
         imagemUrl,
@@ -103,7 +132,9 @@ export async function enriquecerItensComCodigosCatalogo(
         quantidadeEstoque,
         marca,
         codigoBarrasCaixaFechada,
+        codigosCaixa,
         quantidadeCaixaFechada,
+        caixaMultiploValidada,
         enderecoEstoque,
       });
     }),
@@ -123,6 +154,7 @@ export function aplicarCodigosCatalogo(
     return dados
       ? {
           ...item,
+          unidadeVenda: dados.unidadeVenda,
           codigosBarras: dados.codigosBarras,
           codigoBarrasProduto: dados.codigoBarrasProduto,
           imagemUrl: dados.imagemUrl,
@@ -130,7 +162,9 @@ export function aplicarCodigosCatalogo(
           quantidadeEstoque: dados.quantidadeEstoque,
           marca: dados.marca,
           codigoBarrasCaixaFechada: dados.codigoBarrasCaixaFechada,
+          codigosCaixa: dados.codigosCaixa,
           quantidadeCaixaFechada: dados.quantidadeCaixaFechada,
+          caixaMultiploValidada: dados.caixaMultiploValidada,
           enderecoEstoque: dados.enderecoEstoque,
         }
       : item;

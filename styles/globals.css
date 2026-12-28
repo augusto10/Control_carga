@@ -1,10 +1,121 @@
 @import "tailwindcss";
 @config "../tailwind.config.js";
 
+:root {
+  --logistics-navy: #0e203c;
+  --logistics-ink: #101f38;
+  --logistics-blue: #2179d8;
+  --logistics-sky: #63b3ef;
+  --logistics-canvas: #f3f5fc;
+  --logistics-border: #e5eaf4;
+  --logistics-muted: #5b6b82;
+}
+
 @layer base {
   body {
     @apply bg-background text-textMain antialiased;
-    font-family: 'Inter', sans-serif;
+    font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+  }
+}
+
+.project-visual {
+  background: var(--logistics-canvas);
+  color: var(--logistics-ink);
+}
+
+.logistics-login::before,
+.logistics-login::after {
+  content: '';
+  position: absolute;
+  width: min(90vw, 900px);
+  height: 480px;
+  border-radius: 45% 55% 0 0;
+  background: #123a70;
+  transform: rotate(-22deg);
+  pointer-events: none;
+}
+
+.logistics-login::before {
+  bottom: -260px;
+  left: -220px;
+  box-shadow: 30px -35px 0 #17477f, 60px -65px 0 #2179d8;
+}
+
+.logistics-login::after {
+  top: -280px;
+  right: -250px;
+  opacity: .5;
+}
+
+.logistics-public-panel {
+  color-scheme: light;
+}
+
+.logistics-legacy .MuiDrawer-paper {
+  background: var(--logistics-navy) !important;
+  color: #fff;
+  border-radius: 0;
+}
+
+.logistics-legacy .MuiDrawer-paper :is(.MuiTypography-root, .MuiListItemIcon-root, .MuiListItemText-primary, .MuiListItemText-secondary) {
+  color: #dbeafe;
+}
+
+.logistics-legacy .MuiDrawer-paper .MuiListItemButton-root.active {
+  background: var(--logistics-blue);
+  border-color: transparent;
+}
+
+.logistics-legacy .MuiDrawer-paper .MuiListItemButton-root:hover {
+  background: #193b63;
+}
+
+.logistics-legacy .MuiDrawer-paper .MuiListItemButton-root.active :is(.MuiTypography-root, .MuiListItemIcon-root) {
+  color: #fff;
+}
+
+/* Screen chrome only: printed documents and label layouts keep their styles. */
+@media screen {
+  .project-visual :is(.logistics-content, .logistics-public-panel) :where(table) {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .project-visual .logistics-content :where(thead th) {
+    background-color: #f3f6fc;
+    color: #123a70;
+    border-bottom-color: #dce4f0;
+  }
+
+  .project-visual .MuiDataGrid-root {
+    border: 1px solid var(--logistics-border);
+    border-radius: 12px;
+    background: #fff;
+    color: var(--logistics-ink);
+    font-family: inherit;
+  }
+
+  .project-visual .MuiDataGrid-root :is(.MuiDataGrid-columnHeader, .MuiDataGrid-filler) {
+    background: #f3f6fc;
+  }
+
+  .project-visual .MuiDataGrid-columnHeaderTitle {
+    color: #123a70;
+    font-weight: 700;
+  }
+
+  .project-visual .MuiDataGrid-cell {
+    border-color: var(--logistics-border);
+  }
+
+  .project-visual .MuiDataGrid-row:hover {
+    background-color: #f0f6fe;
+  }
+}
+
+@media print {
+  .project-visual {
+    background: #fff;
+    color: #000;
   }
 }
 
@@ -46,4 +157,125 @@
 .separacao-marquee:hover,
 .separacao-marquee:active {
   animation-play-state: paused;
+}
+
+/* Visual inspirado no painel de logística de referência. */
+.logistics-app {
+  color-scheme: light;
+  font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+}
+
+.logistics-sidebar {
+  isolation: isolate;
+  flex-shrink: 0;
+  overflow: hidden;
+  background: #0e203c;
+  color: #fff;
+  border-right: 1px solid #193558;
+}
+
+.logistics-sidebar::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: 340px;
+  height: 300px;
+  left: -100px;
+  bottom: 55px;
+  border-radius: 46% 54% 0 0;
+  background: #1764b5;
+  box-shadow: 25px -20px 0 #144985, 48px -38px 0 #123a70;
+  transform: rotate(-25deg);
+  opacity: .65;
+  pointer-events: none;
+}
+
+.logistics-brand {
+  min-height: 96px;
+  border-bottom: 2px solid #2179d8;
+  margin: 0 12px;
+  padding-left: 12px;
+  padding-right: 12px;
+}
+
+.logistics-nav-active {
+  box-shadow: 0 3px 12px rgb(0 0 0 / 12%);
+}
+
+.logistics-navigation {
+  scrollbar-width: thin;
+  scrollbar-color: #365d93 transparent;
+}
+
+.logistics-topbar {
+  background: #f3f5fc;
+  border-bottom: 1px solid #e5eaf4;
+}
+
+.logistics-content {
+  background: #f3f5fc;
+  scrollbar-width: thin;
+  scrollbar-color: #b9c9df transparent;
+}
+
+.logistics-app :where(a, button, input, select, textarea):focus-visible {
+  outline: 3px solid #63b3ef;
+  outline-offset: 3px;
+}
+
+.logistics-dashboard-heading {
+  background: transparent;
+  color: #101f38;
+}
+
+.logistics-dashboard-heading :where(h1, h2) {
+  color: #101f38;
+}
+
+.logistics-dashboard-heading label,
+.logistics-dashboard-heading p {
+  color: #5b6b82;
+}
+
+.logistics-dashboard-heading input {
+  background: #fff;
+  color: #101f38;
+  border-color: #dce4f0;
+  color-scheme: light;
+}
+
+.logistics-dashboard-heading button {
+  background: #fff;
+  border: 1px solid #dce4f0;
+  color: #123a70;
+}
+
+.logistics-dashboard-heading button:hover {
+  background: #e7f1fc;
+}
+
+.logistics-dashboard-heading button:has(.animate-spin) {
+  background: #e7f1fc;
+  border-color: #2179d8;
+}
+
+.logistics-alert-icon {
+  background-color: #d63d48;
+}
+
+.logistics-alert-panel h3 {
+  font-size: 1rem;
+  font-weight: 700;
+  text-transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logistics-app *,
+  .logistics-app *::before,
+  .logistics-app *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

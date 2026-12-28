@@ -75,6 +75,7 @@ const StageCard = ({
   loading: boolean;
 }) => {
   const Icon = item.icon;
+  const blueTones = ['#123A70', '#2179D8', '#17477F', '#2888E4', '#0E203C'];
 
   return (
     <motion.button
@@ -84,27 +85,25 @@ const StageCard = ({
       transition={{ delay: index * 0.05, duration: 0.35 }}
       onClick={item.onClick}
       style={{
-        backgroundColor: item.backgroundColor,
-        backgroundImage: item.backgroundImage,
+        backgroundColor: item.backgroundColor || blueTones[index % blueTones.length],
+        backgroundImage: item.backgroundImage || 'none',
       }}
       className={cn(
-        'group relative min-h-[220px] overflow-hidden rounded-[18px] p-3.5 text-left text-white shadow-[0_10px_24px_rgba(15,23,42,0.14)] transition',
-        'hover:-translate-y-1 hover:shadow-[0_14px_30px_rgba(15,23,42,0.2)]',
-        `bg-gradient-to-b ${item.colorClass}`
+        'group relative min-h-[150px] overflow-hidden rounded-xl p-4 text-left text-white shadow-sm transition-colors',
+        'hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-400'
       )}
     >
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(255,255,255,0.35),_transparent_24%),radial-gradient(circle_at_bottom_right,_rgba(0,0,0,0.18),_transparent_32%)]" />
       <div className="absolute bottom-6 right-4 opacity-[0.09] transition group-hover:opacity-[0.14]">
         <Icon className="h-12 w-12" strokeWidth={1.2} />
       </div>
 
-      <div className="relative flex h-full flex-col items-center justify-between text-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-white/95 shadow-lg shadow-black/10">
-          <Icon className={cn('h-6 w-6', item.iconClassName || 'text-slate-700')} strokeWidth={2} />
+      <div className="relative flex h-full flex-col items-start justify-between gap-4 text-left">
+        <div className="flex h-8 w-8 items-center justify-center">
+          <Icon className="h-7 w-7 text-white" strokeWidth={1.6} />
         </div>
 
         <div className="space-y-1">
-          <h3 className="text-[1rem] font-black uppercase leading-tight tracking-tight text-white sm:text-[1.05rem]">
+          <h3 className="text-sm font-semibold leading-tight text-white sm:text-base">
             {item.titulo}
           </h3>
         </div>
@@ -161,11 +160,11 @@ export function ExpedicaoCards({
             }
           }}
           style={{
-            backgroundColor: '#991b1b',
-            backgroundImage: 'linear-gradient(135deg, #450a0a 0%, #b91c1c 52%, #4c0519 100%)',
+            backgroundColor: '#ffffff',
+            backgroundImage: 'none',
           }}
           className={cn(
-            'group relative min-h-[180px] overflow-hidden rounded-[18px] bg-gradient-to-br from-red-950 via-red-800 to-rose-950 p-4 text-left text-white shadow-[0_10px_24px_rgba(239,68,68,0.3)] transition hover:-translate-y-1 hover:shadow-[0_16px_34px_rgba(239,68,68,0.45)]',
+            'logistics-alert-panel group relative min-h-[180px] overflow-hidden rounded-xl border border-slate-100 border-t-4 border-t-red-400 p-5 text-left text-textMain shadow-soft transition-colors hover:border-red-200',
             wideLayout && 'h-[calc(100vh-430px)] min-h-[320px]'
           )}
         >
@@ -176,7 +175,7 @@ export function ExpedicaoCards({
           <div className="relative flex h-full flex-col">
             <div className="flex items-center gap-3">
               <motion.div
-                className="flex h-12 w-12 items-center justify-center rounded-full bg-red-500/20 ring-4 ring-red-200/10"
+                className="logistics-alert-icon flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-red-500/20"
                 animate={hasAlertas ? {
                   backgroundColor: ['rgba(127, 29, 29, 0.4)', 'rgba(255, 30, 30, 1)', 'rgba(127, 29, 29, 0.4)', 'rgba(255, 30, 30, 1)', 'rgba(127, 29, 29, 0.4)', 'rgba(127, 29, 29, 0.4)'],
                   boxShadow: [
@@ -194,7 +193,7 @@ export function ExpedicaoCards({
               </motion.div>
               <div>
                 <h3 className="text-lg font-black uppercase leading-tight sm:text-xl">PEDIDOS ATRASADOS: <span className="text-2xl sm:text-3xl">{loadingSecondary ? '-' : alertas.total}</span></h3>
-                <div className="mt-2 h-px w-32 bg-white/28" />
+                <div className="mt-2 h-px w-32 bg-slate-200" />
               </div>
             </div>
 
@@ -220,7 +219,7 @@ export function ExpedicaoCards({
                     </span>
                   )}
                   {typeof alertas.naoEntregueForaDoPrazo === 'number' && alertas.naoEntregueForaDoPrazo > 0 && (
-                    <span className="ml-1 text-[10px] font-normal text-rose-200">
+                    <span className="ml-1 text-[10px] font-normal text-rose-700">
                       ({alertas.naoEntregueForaDoPrazo} fora do prazo)
                     </span>
                   )}
@@ -238,11 +237,11 @@ export function ExpedicaoCards({
           transition={{ delay: 0.36, duration: 0.35 }}
           onClick={pendencias.onClick}
           style={{
-            backgroundColor: '#7f1d1d',
-            backgroundImage: 'linear-gradient(135deg, #450a0a 0%, #991b1b 52%, #4c0519 100%)',
+            backgroundColor: '#ffffff',
+            backgroundImage: 'none',
           }}
           className={cn(
-            'group relative min-h-[180px] overflow-hidden rounded-[18px] bg-gradient-to-br from-red-950 via-red-900 to-rose-950 p-4 text-left text-white shadow-[0_10px_24px_rgba(239,68,68,0.3)] transition hover:-translate-y-1 hover:shadow-[0_16px_34px_rgba(239,68,68,0.45)]',
+            'logistics-alert-panel group relative min-h-[180px] overflow-hidden rounded-xl border border-slate-100 border-t-4 border-t-amber-400 p-5 text-left text-textMain shadow-soft transition-colors hover:border-amber-200',
             wideLayout && 'h-[calc(100vh-430px)] min-h-[320px]'
           )}
         >
@@ -253,7 +252,7 @@ export function ExpedicaoCards({
           <div className="relative flex h-full min-h-0 flex-col">
             <div className="flex items-center gap-3">
               <motion.div
-                className="flex h-12 w-12 items-center justify-center rounded-full bg-red-500/20 ring-4 ring-red-200/10"
+                className="logistics-alert-icon flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-red-500/20"
                 animate={hasPendencias ? {
                   backgroundColor: ['rgba(127, 29, 29, 0.4)', 'rgba(255, 30, 30, 1)', 'rgba(127, 29, 29, 0.4)', 'rgba(255, 30, 30, 1)', 'rgba(127, 29, 29, 0.4)', 'rgba(127, 29, 29, 0.4)'],
                   boxShadow: [
@@ -271,7 +270,7 @@ export function ExpedicaoCards({
               </motion.div>
               <div>
                 <h3 className="text-lg font-black uppercase leading-tight sm:text-xl">PEDIDOS FALTANDO PRODUTOS: <span className="text-2xl sm:text-3xl">{loadingSecondary ? '-' : pendencias.total}</span></h3>
-                <div className="mt-2 h-px w-28 bg-white/28" />
+                <div className="mt-2 h-px w-28 bg-slate-200" />
               </div>
             </div>
 
@@ -295,20 +294,20 @@ export function ExpedicaoCards({
                   } : undefined}
                 >
                   {(pendencias.pedidos.length > 2 ? [...pendencias.pedidos, ...pendencias.pedidos] : pendencias.pedidos).map((pedido, idx) => (
-                    <div key={`pend-${pedido.pedidoId}-${idx}`} className="rounded-lg border border-white/20 bg-black/15 px-2.5 py-1.5">
-                      <strong className="text-xs uppercase sm:text-sm text-amber-200">Pedido #{pedido.pedidoId}</strong>
+                    <div key={`pend-${pedido.pedidoId}-${idx}`} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+                      <strong className="text-xs uppercase sm:text-sm text-amber-800">Pedido #{pedido.pedidoId}</strong>
                       <div className="mt-1 space-y-0.5 font-semibold">
                         {pedido.produtosPendentes?.length ? pedido.produtosPendentes.map((produto, pIdx) => (
                           <div key={`p-${pedido.pedidoId}-${idx}-${pIdx}`} className="grid grid-cols-[1fr_auto] gap-2">
                             <div className="min-w-0">
                               <span className="block truncate">{produto.codigo ? `${produto.codigo} - ` : ''}{produto.nome}</span>
                               {(produto.marca || (produto.produtoId ? getLabelProductBrandById(produto.produtoId) : null)) && (
-                                <span className="block truncate text-[9px] font-medium text-amber-100">
+                                <span className="block truncate text-[9px] font-medium text-slate-600">
                                   Marca: {produto.marca || getLabelProductBrandById(produto.produtoId)}
                                 </span>
                               )}
                             </div>
-                            <strong className="text-red-300">Qtd. {produto.quantidade}</strong>
+                            <strong className="text-red-700">Qtd. {produto.quantidade}</strong>
                           </div>
                         )) : (
                           <div className="grid grid-cols-[1fr_auto] gap-2">

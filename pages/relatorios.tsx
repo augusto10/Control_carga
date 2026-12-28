@@ -51,10 +51,10 @@ export default function Relatorios() {
       sx={{
         height: '100%',
         borderRadius: 4,
-        background: 'rgba(255, 255, 255, 0.8)',
+        background: '#FFFFFF',
         backdropFilter: 'blur(10px)',
-        border: '1px solid rgba(255, 255, 255, 0.3)',
-        boxShadow: '0 8px 32px rgba(0,0,0,0.05)',
+        border: '1px solid #E5EAF4',
+        boxShadow: '0 2px 12px rgba(16,31,56,0.04)',
         display: 'flex',
         flexDirection: 'column'
       }}

@@ -25,6 +25,7 @@ import { Badge } from '@/components/ui/Badge';
 import ImageCapture from '@/components/ImageCapture';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/utils/cn';
+import { lerModoPadraoSeparacao, salvarModoPadraoSeparacao } from '@/lib/separacao-preferencias';
 
 interface PerfilFormData {
   nome: string;
@@ -48,6 +49,16 @@ function PerfilUsuarioContent() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [openCamera, setOpenCamera] = useState(false);
+  const [modoPadrao, setModoPadrao] = useState<'card' | 'lista'>('card');
+
+  useEffect(() => {
+    setModoPadrao(lerModoPadraoSeparacao());
+  }, []);
+
+  const salvarModoPadrao = (modo: 'card' | 'lista') => {
+    if (salvarModoPadraoSeparacao(modo)) setModoPadrao(modo);
+    else setError('Não foi possível salvar a exibição padrão neste aparelho.');
+  };
   
   const [formData, setFormData] = useState<PerfilFormData>({
     nome: user?.nome || '',
@@ -233,7 +244,6 @@ function PerfilUsuarioContent() {
                   )}
                 </div>
                 
-                {editing && (
                   <div className="absolute -bottom-2 -right-2 flex gap-2">
                     <button
                       onClick={() => setOpenCamera(true)}
@@ -247,7 +257,21 @@ function PerfilUsuarioContent() {
                       {uploadingPhoto ? <Loader2 className="w-5 h-5 animate-spin" /> : <Save className="w-5 h-5" />}
                     </label>
                   </div>
-                )}
+              </div>
+
+              <p className="mb-4 text-sm text-slate-500">Use a câmera ou escolha uma foto no botão sobre a imagem.</p>
+
+              <div className="mb-6 rounded-xl border border-slate-200 p-4 text-left">
+                <p className="mb-3 font-semibold text-slate-800">Exibição padrão da separação</p>
+                <div className="flex gap-2" role="group" aria-label="Exibição padrão da separação">
+                  {(['card', 'lista'] as const).map((modo) => (
+                    <button key={modo} type="button" onClick={() => salvarModoPadrao(modo)}
+                      aria-pressed={modoPadrao === modo}
+                      className={`flex-1 rounded-lg px-4 py-2 font-semibold ${modoPadrao === modo ? 'bg-primary text-white' : 'bg-slate-100 text-slate-700'}`}>
+                      {modo === 'card' ? 'Item' : 'Lista'}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <h2 className="text-2xl font-bold text-slate-900 mb-1">{user?.nome}</h2>

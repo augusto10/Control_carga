@@ -65,6 +65,7 @@ type NotaEntrega = {
   numeroNota: string;
   codigo: string;
   codigoCliente: string | number | null;
+  cnpjCliente?: string | null;
   vendedor: string | null;
   volumes: number;
   cliente: string;
@@ -424,11 +425,11 @@ export default function BaixarEntregasPage() {
             sx={{
               overflow: 'hidden',
               borderRadius: 2,
-              color: '#134e4a',
+              color: '#123A70',
               border: '1px solid',
-              borderColor: 'rgba(15, 118, 110, 0.14)',
+              borderColor: '#DCE4F0',
               background:
-                'radial-gradient(circle at 85% 20%, rgba(251,191,36,.14), transparent 24%), linear-gradient(135deg, #ecfdf5 0%, #dff7f2 55%, #d7f1ed 100%)',
+                '#EAF2FC',
             }}
           >
             <Box sx={{ p: { xs: 1.75, sm: 2.25 } }}>
@@ -655,6 +656,7 @@ export default function BaixarEntregasPage() {
                                 <Typography variant="caption" color="text.secondary" noWrap>
                                   Cod. cliente: {note.codigoCliente || 'não informado'}
                                 </Typography>
+                                {note.cnpjCliente && <Typography variant="caption" color="text.secondary" display="block" noWrap>CNPJ/CPF: {note.cnpjCliente}</Typography>}
                               </TableCell>
                               <TableCell align="center">
                                 {note.volumes}
@@ -759,6 +761,7 @@ export default function BaixarEntregasPage() {
                           <Typography variant="caption" color="text.secondary" display="block">
                             Código do cliente: {selected.nota.codigoCliente || 'não informado'}
                           </Typography>
+                          {selected.nota.cnpjCliente && <Typography variant="caption" color="text.secondary" display="block">CNPJ/CPF: {selected.nota.cnpjCliente}</Typography>}
                           <Typography variant="caption" color="text.secondary" display="block">
                             Pedido: {selected.nota.numeroPedido || selected.nota.pedidoId || 'não informado'}
                           </Typography>

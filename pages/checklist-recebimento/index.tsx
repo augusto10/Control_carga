@@ -125,7 +125,7 @@ function ChecklistRecebimentoPage() {
   const { enqueueSnackbar } = useSnackbar();
   
   const glassStyles = {
-    background: alpha('#ffffff', 0.7),
+    background: '#FFFFFF',
     backdropFilter: 'blur(12px)',
     border: `1px solid ${alpha('#ffffff', 0.3)}`,
     boxShadow: `0 8px 32px 0 ${alpha('#1e293b', 0.1)}`,
@@ -377,7 +377,7 @@ function ChecklistRecebimentoPage() {
                       borderRadius: '12px', 
                       fontWeight: 700, 
                       textTransform: 'none',
-                      background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                      background: '#2179D8',
                       boxShadow: '0 8px 16px rgba(37, 99, 235, 0.2)',
                     }}
                   >
@@ -1021,7 +1021,7 @@ function ChecklistRecebimentoPage() {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)'
+              background: '#2179D8'
             }}>
               <AssignmentIcon sx={{ color: 'white', fontSize: 32 }} />
             </Box>
@@ -1149,7 +1149,7 @@ function ChecklistRecebimentoPage() {
                   py: 1.5,
                   fontWeight: 700,
                   textTransform: 'none',
-                  background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                  background: '#2179D8',
                   boxShadow: '0 8px 20px rgba(37, 99, 235, 0.3)',
                 }}
                 fullWidth={isMobile}

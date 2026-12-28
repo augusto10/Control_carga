@@ -71,14 +71,14 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
               type: JOB_TYPES.ALTERAR_QTD_ITENS_SEPARACAO,
             },
             orderBy: { createdAt: 'desc' },
-            select: { id: true, status: true, errorMessage: true, finishedAt: true },
+            select: { id: true, status: true, finishedAt: true },
           })
         : null;
 
       return res.status(200).json({ success: true, job });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Erro interno do servidor';
-      return res.status(500).json({ success: false, message });
+      console.error('[separador/alterar-itens] Falha ao consultar job:', error);
+      return res.status(500).json({ success: false, message: 'Não foi possível consultar a automação. Tente novamente.' });
     }
   }
 
@@ -165,7 +165,8 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
       message.includes('novaQuantidade') ||
       message.includes('código do produto') ||
       message.includes('repetido');
-    return res.status(validacao ? 400 : 500).json({ success: false, message });
+    if (!validacao) console.error('[separador/alterar-itens] Falha ao criar job:', error);
+    return res.status(validacao ? 400 : 500).json({ success: false, message: validacao ? message : 'Não foi possível iniciar a automação. Tente novamente.' });
   }
 }
 

@@ -185,7 +185,7 @@ export default function EtiquetasPorMarcaPage() {
         breadcrumbs={[{ label: 'Inicio', href: '/' }, { label: 'Etiquetas' }, { label: 'PDF por Marca' }]}
       >
         <Stack spacing={3}>
-          <Card sx={{ borderRadius: 4, background: alpha('#ffffff', 0.82), backdropFilter: 'blur(12px)' }}>
+          <Card sx={{ borderRadius: 4, background: '#FFFFFF', backdropFilter: 'blur(12px)' }}>
             <CardContent>
               <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
                 <TextField
@@ -224,7 +224,7 @@ export default function EtiquetasPorMarcaPage() {
           </Card>
 
           {searched && (
-            <Card sx={{ borderRadius: 4, background: alpha('#ffffff', 0.86), overflow: 'hidden' }}>
+            <Card sx={{ borderRadius: 4, background: '#FFFFFF', overflow: 'hidden' }}>
               <CardContent sx={{ p: 0 }}>
                 <Stack
                   direction={{ xs: 'column', sm: 'row' }}

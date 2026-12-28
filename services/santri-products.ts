@@ -79,7 +79,37 @@ function readBarcodeCandidates(record: Record<string, unknown>): string[] {
   return candidates.sort((a, b) => b.score - a.score).map((item) => item.value);
 }
 
+function readPrimaryBarcode(record: Record<string, unknown>): string | null {
+  const direct = readString(record, [
+    'CODIGO_BARRAS', 'codigo_barras', 'codigoBarras', 'CODIGO_BARRA',
+    'ean_principal', 'EAN', 'ean', 'gtin_principal', 'GTIN', 'gtin',
+  ]);
+  if (direct) return direct;
+
+  for (const key of ['codigos_barras', 'codigosBarras', 'barcodes', 'gtins']) {
+    const entries = record[key];
+    if (!Array.isArray(entries)) continue;
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object') continue;
+      const item = entry as Record<string, unknown>;
+      const principal = item.principal ?? item.PRINCIPAL ?? item.padrao ?? item.PADRAO;
+      if (!['TRUE', '1', 'S', 'SIM'].includes(String(principal).toUpperCase())) continue;
+      const barcode = readString(item, ['CODIGO_BARRAS', 'codigo_barras', 'codigoBarras', 'EAN', 'ean', 'GTIN', 'gtin']);
+      if (barcode) return barcode;
+    }
+  }
+  return null;
+}
+
 function readClosedBoxData(raw: Record<string, unknown>, source: Record<string, unknown>) {
+  const registrosMultiplo = raw.multiplos ?? raw.MULTIPLOS;
+  const multiplos = Array.isArray(registrosMultiplo) ? registrosMultiplo as Record<string, unknown>[] : [];
+  const multiploEmpresa = multiplos.find((item) => readString(item, ['EMPRESA_ID', 'empresa_id']) === '1') || multiplos[0] || {};
+  const multiploVenda = Number(readString(multiploEmpresa, [
+    'MULTIPLO_VENDA', 'multiplo_venda', 'multiploVenda',
+  ]) || readString(source, [
+    'MULTIPLO_VENDA', 'multiplo_venda', 'multiploVenda', 'MULTIPLO', 'multiplo',
+  ]) || 0);
   const directBarcode = readString(source, [
     'CODIGO_BARRAS_CAIXA_FECHADA',
     'codigo_barras_caixa_fechada',
@@ -115,15 +145,15 @@ function readClosedBoxData(raw: Record<string, unknown>, source: Record<string, 
         'quantidadeCaixaFechada',
       ]);
 
-      if (barcode && quantity && Number(quantity) > 0) {
+      if (barcode && quantity && multiploVenda > 1 && Number(quantity) === multiploVenda) {
         return { barcode, quantity: Number(quantity) };
       }
     }
   }
 
   return {
-    barcode: directBarcode,
-    quantity: directQuantity && Number(directQuantity) > 0 ? Number(directQuantity) : null,
+    barcode: multiploVenda > 1 && Number(directQuantity) === multiploVenda ? directBarcode : null,
+    quantity: multiploVenda > 1 && Number(directQuantity) === multiploVenda ? multiploVenda : null,
   };
 }
 
@@ -193,10 +223,17 @@ export function mapSantriProductToEtiqueta(payload: unknown, produtoId: string):
   ]) || `Produto ${produtoId}`;
   const marca = readString(source, ['marca', 'nome_marca', 'fabricante', 'MARCA_NOME'])
     || readString(nestedBrand || {}, ['NOME', 'nome']);
-  const barcodeCandidates = readBarcodeCandidates(source);
+  const barcodeCandidates = [...new Set([...readBarcodeCandidates(source), ...readBarcodeCandidates(raw)])];
   const codigoBarras = barcodeCandidates.find((value) => analyzeBarcode(value).isValid) || barcodeCandidates[0] || null;
+  const codigoBarrasPrincipal = readPrimaryBarcode(source);
   const analysis = analyzeBarcode(codigoBarras);
   const closedBox = readClosedBoxData(raw, source);
+  const codigosCaixa = [raw.codigos_auxiliares, raw.codigosAuxiliares, source.codigos_auxiliares, source.codigosAuxiliares]
+    .filter(Array.isArray).flatMap((lista) => lista as Record<string, unknown>[])
+    .map((item) => ({
+      codigo: readString(item, ['CODIGO_BARRAS', 'codigo_barras', 'codigoBarras', 'CODIGO_BARRAS_CAIXA_FECHADA']),
+      quantidade: Number(readString(item, ['QUANTIDADE_CAIXA_FECHADA', 'quantidade_caixa_fechada', 'quantidadeCaixaFechada']) || 0),
+    })).filter((item): item is { codigo: string; quantidade: number } => Boolean(item.codigo) && item.quantidade > 1);
   const resolvedProdutoId = readString(source, ['id', 'produto_id', 'produtoId', 'PRODUTO_ID']) || produtoId;
   // Endereço de retirada: primeira referência ativa (o endpoint já ordena por
   // ORDEM_ID NULLS LAST e filtra por empresa_id quando informado).
@@ -225,15 +262,19 @@ export function mapSantriProductToEtiqueta(payload: unknown, produtoId: string):
 
   return {
     produtoId: resolvedProdutoId,
+    unidadeVenda: readString(source, ['UNIDADE_VENDA', 'unidade_venda', 'unidadeVenda', 'UNIDADE', 'unidade']),
     codigoAdm,
     nome,
     marca,
     codigoOriginal: readString(source, ['CODIGO_ORIGINAL', 'codigo_original', 'codigoOriginal', 'referencia', 'REFERENCIA']),
     imagemUrl: readProductPhoto(raw, resolvedProdutoId),
     codigoBarras,
+    codigoBarrasPrincipal,
+    codigosBarrasProduto: barcodeCandidates,
     barcodeType: analysis.type,
     codigoBarrasCaixaFechada: closedBox.barcode,
     quantidadeCaixaFechada: closedBox.quantity,
+    codigosCaixa,
     quantidadeEstoque,
     enderecoEstoque,
   };

@@ -46,17 +46,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           dados = normalizarNotaPdf(dados, porNumero);
           externa = porNumero ?? externa;
         }
-        // Alguns controles antigos guardam o nÃºmero do pedido no campo da
-        // nota. Nesse caso, completar pelo pedido evita consultar o endpoint
-        // de NF com uma referÃªncia que nÃ£o Ã© uma nota fiscal.
-        if (!temDadosCompletosNotaPdf(dados) && nota.numeroNota) {
-          const pedido = await apiExternaService.buscarPedidoPorId(
-            String(nota.numeroNota),
-            username,
-            password
-          );
-          if (pedido) dados = normalizarNotaPdf(dados, pedido);
-        }
         return { nota, externa, dados };
       } catch (error) {
         console.error(`[PDF Controle] Falha ao completar NF ${nota.numeroNota}:`, error);

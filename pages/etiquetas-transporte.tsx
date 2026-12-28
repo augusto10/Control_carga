@@ -381,7 +381,7 @@ export default function EtiquetasTransportePage() {
         )}
       >
         <Stack spacing={3}>
-          <Card sx={{ borderRadius: 4, background: alpha('#ffffff', 0.78), backdropFilter: 'blur(12px)' }}>
+          <Card sx={{ borderRadius: 4, background: '#FFFFFF', backdropFilter: 'blur(12px)' }}>
             <CardContent>
               <Stack direction="row" spacing={1} alignItems="center" mb={2}>
                 <LocalShippingIcon color="primary" />
@@ -508,7 +508,7 @@ export default function EtiquetasTransportePage() {
           <Grid container spacing={3}>
             <Grid item xs={12} lg={8}>
               {lote ? (
-                <Card sx={{ borderRadius: 4, background: alpha('#ffffff', 0.78), backdropFilter: 'blur(12px)' }}>
+                <Card sx={{ borderRadius: 4, background: '#FFFFFF', backdropFilter: 'blur(12px)' }}>
                   <CardContent>
                     <Stack direction="row" spacing={1} alignItems="center" mb={2}>
                       <PrintIcon color="primary" />
@@ -537,7 +537,7 @@ export default function EtiquetasTransportePage() {
                   </CardContent>
                 </Card>
               ) : (
-                <Card sx={{ borderRadius: 4, background: alpha('#ffffff', 0.78), backdropFilter: 'blur(12px)' }}>
+                <Card sx={{ borderRadius: 4, background: '#FFFFFF', backdropFilter: 'blur(12px)' }}>
                   <CardContent>
                     <Typography variant="body2" color="text.secondary">
                       A previa das etiquetas aparecera aqui.
@@ -547,7 +547,7 @@ export default function EtiquetasTransportePage() {
               )}
             </Grid>
             <Grid item xs={12} lg={4}>
-              <Card sx={{ borderRadius: 4, background: alpha('#ffffff', 0.78), backdropFilter: 'blur(12px)' }}>
+              <Card sx={{ borderRadius: 4, background: '#FFFFFF', backdropFilter: 'blur(12px)' }}>
                 <CardContent>
                   <PrinterSelector
                     printers={printers}
@@ -564,7 +564,7 @@ export default function EtiquetasTransportePage() {
             </Grid>
           </Grid>
 
-          <Card sx={{ borderRadius: 4, background: alpha('#ffffff', 0.78), backdropFilter: 'blur(12px)' }}>
+          <Card sx={{ borderRadius: 4, background: '#FFFFFF', backdropFilter: 'blur(12px)' }}>
             <CardContent>
               <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" mb={2} useFlexGap flexWrap="wrap">
                 <Stack direction="row" spacing={1} alignItems="center">

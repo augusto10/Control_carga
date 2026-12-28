@@ -1,4 +1,5 @@
 export type ItemBipagem = {
+  codigosCaixa?: Array<{ codigo: string; quantidade: number }>;
   produtoId: string;
   codigo: string | null;
   codigoBarras: string | null;
@@ -20,6 +21,7 @@ export type ItemBipagem = {
   // Código de barras da caixa fechada (catálogo), exibido na modal de bipagem.
   codigoBarrasCaixaFechada?: string | null;
   quantidadeCaixaFechada?: number | null;
+  caixaMultiploValidada?: boolean;
   // Endereço de retirada do produto: referência de estoque fina
   // (PRODUTOS_REFERENCIAS_ESTOQUES -> REFERENCIAS_ESTOQUES.NOME, ex.:
   // "R18 B-P3-N3") obtida via enriquecimento do catálogo
@@ -32,6 +34,7 @@ export type ItemBipagem = {
   // quando presente, é a meta de bipagem; na separação permanece undefined.
   quantidadeSeparada?: number;
   quantidadeBipada: number;
+  unidadeVenda?: string | null;
 };
 
 export type ResumoPedidoBipagem = {

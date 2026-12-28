@@ -632,7 +632,9 @@ export async function sincronizarLogisticaSnapshot(options: {
         .catch(() => null),
       apiExternaService
         .listarPedidos(
-          { data_inicio: options.dataInicioIso || undefined, data_fim: options.dataFimIso || undefined, limit: options.limit || 500, offset: 0 },
+          // /pedidos rejeita filtros de data nesta API; o perÃ­odo jÃ¡ Ã© aplicado
+          // na consulta consolidada. A listagem aqui fornece o tipo de entrega.
+          { limit: options.limit || 500, offset: 0 },
           options.username,
           options.password,
           8_000
@@ -695,6 +697,19 @@ export async function sincronizarLogisticaSnapshot(options: {
       }
       const statusLogisticoInicial = ((pedido.status_logistico || {}) as Record<string, unknown>) || {};
       const statusInicial = deriveDashboardStatus(pedido, statusLogisticoInicial, logistica);
+      // O consolidado frequentemente omite o tipo e /pedidos pode retornar
+      // lista vazia. Consulte o detalhe apenas dos pedidos em separacao sem
+      // tipo; a assinatura abaixo evita gravar novamente os que nao mudaram.
+      if (!getTipoEntregaPrincipal(pedido, logistica) && statusInicial === 'PEDIDO_EM_SEPARACAO') {
+        const detalheTipo = await apiExternaService.buscarPedidoLogistica(
+          pedidoId, options.username, options.password, 4_000, 'separacao'
+        );
+        if (detalheTipo) {
+          logistica = { ...logistica, ...detalheTipo };
+          const tipoDetalhe = getTipoEntregaPrincipal(pedido, logistica);
+          if (tipoDetalhe) pedido = { ...pedido, tipo_entrega: tipoDetalhe, TIPO_ENTREGA: tipoDetalhe };
+        }
+      }
       // A flag do ERP ja confirma a pendencia. Exigir total_itens_pendentes > 0
       // aqui deixava o card sem quantidade quando o consolidado mandava a flag
       // ligada com o total zerado - o detalhe e a unica fonte dos itens.

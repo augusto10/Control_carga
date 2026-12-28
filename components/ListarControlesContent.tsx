@@ -2034,11 +2034,11 @@ const ListarControlesContent: React.FC = () => {
               <TableRow>
                 <TableCell sx={{
                   fontWeight: 'bold',
-                  background: 'linear-gradient(135deg, #1976d2 0%, #1565c0 100%)',
+                  background: '#2179D8',
                   color: '#fff',
                   borderTopLeftRadius: '8px',
                   '&:hover': {
-                    background: 'linear-gradient(135deg, #1565c0 0%, #0d47a1 100%)',
+                    background: '#123A70',
                     boxShadow: 'inset 0 0 10px rgba(255,255,255,0.1)'
                   },
                   transition: 'all 0.3s ease',
@@ -2056,10 +2056,10 @@ const ListarControlesContent: React.FC = () => {
                 }}>Nº</TableCell>
                 <TableCell sx={{
                   fontWeight: 'bold',
-                  background: 'linear-gradient(135deg, #1976d2 0%, #1565c0 100%)',
+                  background: '#2179D8',
                   color: '#fff',
                   '&:hover': {
-                    background: 'linear-gradient(135deg, #1565c0 0%, #0d47a1 100%)',
+                    background: '#123A70',
                     boxShadow: 'inset 0 0 10px rgba(255,255,255,0.1)'
                   },
                   transition: 'all 0.3s ease',
@@ -2076,10 +2076,10 @@ const ListarControlesContent: React.FC = () => {
                 }}>Data</TableCell>
                 <TableCell sx={{
                   fontWeight: 'bold',
-                  background: 'linear-gradient(135deg, #1976d2 0%, #1565c0 100%)',
+                  background: '#2179D8',
                   color: '#fff',
                   '&:hover': {
-                    background: 'linear-gradient(135deg, #1565c0 0%, #0d47a1 100%)',
+                    background: '#123A70',
                     boxShadow: 'inset 0 0 10px rgba(255,255,255,0.1)'
                   },
                   transition: 'all 0.3s ease',
@@ -2096,10 +2096,10 @@ const ListarControlesContent: React.FC = () => {
                 }}>Motorista</TableCell>
                 <TableCell sx={{
                   fontWeight: 'bold',
-                  background: 'linear-gradient(135deg, #1976d2 0%, #1565c0 100%)',
+                  background: '#2179D8',
                   color: '#fff',
                   '&:hover': {
-                    background: 'linear-gradient(135deg, #1565c0 0%, #0d47a1 100%)',
+                    background: '#123A70',
                     boxShadow: 'inset 0 0 10px rgba(255,255,255,0.1)'
                   },
                   transition: 'all 0.3s ease',
@@ -2116,10 +2116,10 @@ const ListarControlesContent: React.FC = () => {
                 }}>Responsável</TableCell>
                 <TableCell sx={{
                   fontWeight: 'bold',
-                  background: 'linear-gradient(135deg, #1976d2 0%, #1565c0 100%)',
+                  background: '#2179D8',
                   color: '#fff',
                   '&:hover': {
-                    background: 'linear-gradient(135deg, #1565c0 0%, #0d47a1 100%)',
+                    background: '#123A70',
                     boxShadow: 'inset 0 0 10px rgba(255,255,255,0.1)'
                   },
                   transition: 'all 0.3s ease',
@@ -2136,10 +2136,10 @@ const ListarControlesContent: React.FC = () => {
                 }}>Transportadora</TableCell>
                 <TableCell sx={{
                   fontWeight: 'bold',
-                  background: 'linear-gradient(135deg, #1976d2 0%, #1565c0 100%)',
+                  background: '#2179D8',
                   color: '#fff',
                   '&:hover': {
-                    background: 'linear-gradient(135deg, #1565c0 0%, #0d47a1 100%)',
+                    background: '#123A70',
                     boxShadow: 'inset 0 0 10px rgba(255,255,255,0.1)'
                   },
                   transition: 'all 0.3s ease',
@@ -2156,10 +2156,10 @@ const ListarControlesContent: React.FC = () => {
                 }}>Notas</TableCell>
                 <TableCell sx={{
                   fontWeight: 'bold',
-                  background: 'linear-gradient(135deg, #1976d2 0%, #1565c0 100%)',
+                  background: '#2179D8',
                   color: '#fff',
                   '&:hover': {
-                    background: 'linear-gradient(135deg, #1565c0 0%, #0d47a1 100%)',
+                    background: '#123A70',
                     boxShadow: 'inset 0 0 10px rgba(255,255,255,0.1)'
                   },
                   transition: 'all 0.3s ease',
@@ -2176,13 +2176,13 @@ const ListarControlesContent: React.FC = () => {
                 }}>Status</TableCell>
                 <TableCell sx={{
                   fontWeight: 'bold',
-                  background: 'linear-gradient(135deg, #1976d2 0%, #1565c0 100%)',
+                  background: '#2179D8',
                   color: '#fff',
                   borderTopRightRadius: '8px',
                   right: 0,
                   zIndex: 3,
                   '&:hover': {
-                    background: 'linear-gradient(135deg, #1565c0 0%, #0d47a1 100%)',
+                    background: '#123A70',
                     boxShadow: 'inset 0 0 10px rgba(255,255,255,0.1)'
                   },
                   transition: 'all 0.3s ease',
@@ -3025,9 +3025,9 @@ const ListarControlesContent: React.FC = () => {
                 borderRadius: '8px',
                 textTransform: 'none',
                 fontWeight: 500,
-                background: 'linear-gradient(135deg, #1976d2 0%, #42a5f5 100%)',
+                background: '#2179D8',
                 '&:hover': {
-                  background: 'linear-gradient(135deg, #1565c0 0%, #1976d2 100%)',
+                  background: '#123A70',
                 }
               }}
             >

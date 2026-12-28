@@ -294,7 +294,7 @@ function SeparacaoContent() {
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-app-bg">
       {/* Topbar fina */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4">
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-blue-900 bg-[#0E203C] px-4 text-white">
         <div className="flex items-center gap-2 text-slate-700">
           <Tablet className="h-5 w-5" />
           <span className="text-base font-semibold">Totem de Separação</span>

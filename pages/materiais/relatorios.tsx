@@ -197,7 +197,7 @@ export default function RelatoriosMateriais() {
                     height: 56, 
                     borderRadius: '12px', 
                     fontWeight: 700,
-                    background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                    background: '#2179D8',
                     boxShadow: '0 4px 12px rgba(37, 99, 235, 0.2)'
                   }}
                 >

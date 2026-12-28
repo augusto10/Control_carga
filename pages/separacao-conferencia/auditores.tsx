@@ -18,7 +18,7 @@ export default function PaginaAuditores() {
   const router = useRouter();
 
   const glassStyles = {
-    background: alpha('#ffffff', 0.7),
+    background: '#FFFFFF',
     backdropFilter: 'blur(12px)',
     border: `1px solid ${alpha('#ffffff', 0.3)}`,
     boxShadow: `0 8px 32px 0 ${alpha('#1e293b', 0.1)}`,
@@ -37,7 +37,7 @@ export default function PaginaAuditores() {
         display: 'flex', 
         alignItems: 'center', 
         justifyContent: 'center',
-        background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)'
+        background: '#F3F5FC'
       }}>
         <Stack spacing={3} alignItems="center">
           <Box sx={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -81,7 +81,7 @@ export default function PaginaAuditores() {
     
       <Box sx={{ 
         minHeight: '100vh',
-        background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
+        background: '#F3F5FC',
         pt: { xs: 2, md: 4 },
         pb: { xs: 4, md: 6 }
       }}>
@@ -108,7 +108,7 @@ export default function PaginaAuditores() {
                 height: 64, 
                 borderRadius: 3,
                 boxShadow: '0 8px 16px rgba(37, 99, 235, 0.2)',
-                background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                background: '#2179D8',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center'
@@ -144,7 +144,7 @@ export default function PaginaAuditores() {
                   flexDirection: 'column',
                   gap: 2,
                   '&:hover': {
-                    background: alpha('#ffffff', 0.9),
+                    background: '#FFFFFF',
                     boxShadow: `0 20px 40px -12px ${alpha(item.color, 0.15)}`,
                   }
                 }}

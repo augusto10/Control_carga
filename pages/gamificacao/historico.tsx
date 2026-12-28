@@ -43,9 +43,9 @@ const MotionPaper = motion.create(Paper);
 const MotionCard = motion.create(Card);
 
 const glassStyles = {
-  background: 'rgba(255, 255, 255, 0.8)',
+  background: '#FFFFFF',
   backdropFilter: 'blur(12px)',
-  border: '1px solid rgba(255, 255, 255, 0.3)',
+  border: '1px solid #E5EAF4',
   boxShadow: '0 8px 32px 0 rgba(31, 38, 135, 0.15)',
 };
 
@@ -153,7 +153,7 @@ function HistoricoPage() {
           display: 'flex', 
           alignItems: 'center', 
           justifyContent: 'center',
-          background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)'
+          background: '#F3F5FC'
         }}>
           <Stack spacing={2} alignItems="center">
             <CircularProgress size={40} thickness={4} />
@@ -170,7 +170,7 @@ function HistoricoPage() {
     <>
       <Box sx={{ 
         minHeight: '100vh',
-        background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
+        background: '#F3F5FC',
         pt: { xs: 2, md: 4 },
         pb: { xs: 4, md: 6 }
       }}>
@@ -192,7 +192,7 @@ function HistoricoPage() {
                   width: 64, 
                   height: 64, 
                   boxShadow: '0 8px 24px rgba(37, 99, 235, 0.25)',
-                  background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                  background: '#2179D8',
                   border: '2px solid rgba(255, 255, 255, 0.8)'
                 }}>
                   <HistoryIcon sx={{ fontSize: 36 }} />
@@ -493,7 +493,7 @@ function HistoricoPage() {
                             fontSize: '1rem',
                             ...glassStyles,
                             '&.Mui-selected': {
-                              background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+                              background: '#2179D8',
                               color: 'white',
                               boxShadow: '0 8px 20px rgba(37, 99, 235, 0.3)',
                               borderColor: 'transparent'

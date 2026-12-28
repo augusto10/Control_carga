@@ -35,12 +35,14 @@ export function lerBipagemLocal(chave: string): Record<string, number> | null {
 }
 
 export function salvarBipagemLocal(chave: string, quantidades: Record<string, number>) {
-  if (typeof localStorage === 'undefined') return;
+  if (typeof localStorage === 'undefined') return false;
   try {
     const payload: BipagemLocal = { atualizadoEm: Date.now(), quantidades };
     localStorage.setItem(chave, JSON.stringify(payload));
+    return true;
   } catch {
-    // Storage cheio ou indisponível: a bipagem segue sem persistência.
+    // Storage cheio ou indisponível: a tela avisa que não há persistência.
+    return false;
   }
 }
 

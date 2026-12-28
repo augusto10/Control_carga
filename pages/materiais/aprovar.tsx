@@ -256,7 +256,7 @@ export default function AprovarSolicitacoes() {
                   width: 56, 
                   height: 56, 
                   boxShadow: '0 8px 16px rgba(37, 99, 235, 0.2)',
-                  background: 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)'
+                  background: '#2179D8'
                 }}>
                   <AssignmentIcon sx={{ fontSize: 32 }} />
                 </Avatar>

@@ -315,8 +315,8 @@ export default function ControlePedidosPainel() {
 
   return (
     <div
-      className="min-h-screen bg-slate-950 px-4 py-5 text-white md:px-8 md:py-6"
-      style={{ backgroundColor: '#020617' }}
+      className="logistics-public-panel min-h-screen bg-app-bg px-4 py-5 text-textMain md:px-8 md:py-6"
+      style={{ backgroundColor: '#F3F5FC' }}
     >
         <div className="mx-auto max-w-[1800px]">
           {warning && (
@@ -330,10 +330,10 @@ export default function ControlePedidosPainel() {
             </div>
           ) : (
             <>
-              <h1 className="mb-5 text-center text-2xl font-black uppercase tracking-[0.12em] text-white md:text-3xl">
+              <h1 className="mb-5 text-center text-2xl font-extrabold tracking-tight text-textMain md:text-3xl">
                 CONTROLE DE ENTREGAS - {dataHojeLabel}
               </h1>
-              <p className="mb-4 text-center text-sm font-semibold text-slate-300">
+              <p className="mb-4 text-center text-sm font-medium text-textMuted">
                 Última atualização: {formatAtualizacao(dashboardAlertas.generatedAt || dashboard.generatedAt || '')}
               </p>
               <ExpedicaoCards
@@ -347,8 +347,6 @@ export default function ControlePedidosPainel() {
                   icon: card.icon,
                   colorClass: statusConfig[card.codigo].colorClass,
                   iconClassName: statusConfig[card.codigo].iconClassName,
-                  backgroundColor: statusConfig[card.codigo].backgroundColor,
-                  backgroundImage: statusConfig[card.codigo].backgroundImage,
                   onClick: () => undefined,
                 }))}
                 alertas={{

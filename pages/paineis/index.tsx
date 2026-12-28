@@ -6,7 +6,7 @@ import { Card } from '@/components/ui/Card';
 export default function Paineis() {
   return (
     <AppLayout title="PAINÉIS" subtitle="PAINÉIS" showHeader={false} fluid>
-      <div className="min-h-[calc(100vh-4rem)] bg-slate-50 px-4 py-6 md:px-8 md:py-8">
+      <div className="min-h-[calc(100vh-4rem)] bg-app-bg px-4 py-6 md:px-8 md:py-8">
         <div className="mx-auto max-w-[1600px]">
           <div className="mb-6 flex items-center justify-between gap-4">
             <div>

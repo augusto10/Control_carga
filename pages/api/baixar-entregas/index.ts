@@ -57,7 +57,7 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
 
     const controlesDb = await prisma.controleCarga.findMany({
       where,
-      include: { notas: true },
+      include: { notas: true, pedidos: true },
       orderBy: { dataCriacao: 'desc' },
     });
 
@@ -94,6 +94,26 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
     const confirmationMap = new Map(
       confirmacoes.map((item) => [`${item.controleId}:${normalizeNota(item.numeroNota)}`, item])
     );
+    const numerosNotas = [...new Set(controles.flatMap((controle) => controle.notas.flatMap((nota) => [String(nota.numeroNota).trim(), normalizeNota(nota.numeroNota)])))];
+    const chavesNotas = [...new Set(controles.flatMap((controle) => controle.notas.map((nota) => String(nota.codigo || '').replace(/\D/g, '')).filter((chave) => chave.length === 44)))];
+    const snapshots = numerosNotas.length || chavesNotas.length
+      ? await prisma.pedidoLogisticaSnapshot.findMany({
+          where: { OR: [
+            { numeroNota: { in: numerosNotas } },
+            { numerosNotas: { hasSome: numerosNotas } },
+            { chaveNfe: { in: chavesNotas } },
+          ] },
+          select: { pedidoId: true, clienteNome: true, nomeFantasia: true, numeroNota: true, numerosNotas: true, chaveNfe: true, rawPedido: true },
+        })
+      : [];
+    const pedidoPorNota = new Map<string, (typeof snapshots)[number]>();
+    const pedidoPorChave = new Map<string, (typeof snapshots)[number]>();
+    for (const snapshot of snapshots) {
+      for (const numero of [snapshot.numeroNota, ...snapshot.numerosNotas]) {
+        if (numero) pedidoPorNota.set(normalizeNota(numero), snapshot);
+      }
+      if (snapshot.chaveNfe) pedidoPorChave.set(String(snapshot.chaveNfe).replace(/\D/g, ''), snapshot);
+    }
     const entregas = (
       await Promise.all(
         controles.map(async (controle) => {
@@ -103,12 +123,22 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
                 `${controle.id}:${normalizeNota(nota.numeroNota)}`
               );
 
+              const snapshot = pedidoPorChave.get(String(nota.codigo || '').replace(/\D/g, ''))
+                || pedidoPorNota.get(normalizeNota(nota.numeroNota));
+              const dadosPedido = snapshot?.rawPedido && typeof snapshot.rawPedido === 'object'
+                ? snapshot.rawPedido as Record<string, unknown>
+                : {};
+              const numeroPedido = [dadosPedido.NUMERO_PEDIDO, dadosPedido.numero_pedido,
+                dadosPedido.NUMERO_ORCAMENTO, dadosPedido.ORCAMENTO_NUMERO, snapshot?.pedidoId]
+                .find((valor) => valor !== null && valor !== undefined && String(valor).trim());
+              const pedidoControle = controle.pedidos.length === 1 ? controle.pedidos[0].numeroPedido : null;
               const resolvedDetails = {
-                cliente: nota.codigo || 'Cliente não identificado',
-                codigoCliente: null,
-                pedidoId: null,
-                numeroPedido: null,
-                vendedor: null,
+                cliente: snapshot?.clienteNome || snapshot?.nomeFantasia || 'Cliente não identificado',
+                codigoCliente: dadosPedido.CLIENTE_ID || dadosPedido.CLIENTE_CODIGO || null,
+                cnpjCliente: dadosPedido.CNPJ_CPF || dadosPedido.CNPJ || dadosPedido.CPF_CNPJ || null,
+                pedidoId: snapshot?.pedidoId ?? null,
+                numeroPedido: numeroPedido ? String(numeroPedido) : pedidoControle,
+                vendedor: String(dadosPedido.VENDEDOR_NOME || dadosPedido.NOME_REPRESENTANTE || '') || null,
               };
 
               return {
@@ -116,6 +146,7 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
                 numeroNota: nota.numeroNota,
                 codigo: nota.codigo,
                 codigoCliente: resolvedDetails.codigoCliente,
+                cnpjCliente: resolvedDetails.cnpjCliente,
                 volumes: Number(nota.volumes) || 0,
                 cliente: resolvedDetails.cliente,
                 valor: 0,

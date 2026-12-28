@@ -8,13 +8,13 @@ module.exports = {
     extend: {
       colors: {
         primary: {
-          DEFAULT: "#2563EB",
+          DEFAULT: "#2179D8",
           foreground: "#FFFFFF",
         },
-        background: "#F8FAFC",
-        'app-bg': '#F1F5F9',
-        textMain: "#0F172A",
-        textMuted: "#64748B",
+        background: "#F3F5FC",
+        'app-bg': '#F3F5FC',
+        textMain: "#101F38",
+        textMuted: "#5B6B82",
         danger: "#EF4444",
         success: "#22C55E",
         warning: "#F59E0B",
@@ -29,7 +29,7 @@ module.exports = {
         '2xl': "1rem",
       },
       boxShadow: {
-        soft: "0 10px 30px rgba(15,23,42,0.08)",
+        soft: "0 2px 12px rgba(16,31,56,0.04)",
       },
     },
   },

@@ -48,7 +48,7 @@ export function Modal({
 
         {/* Modal content */}
         <div className={cn(
-          "relative transform overflow-hidden rounded-2xl bg-white text-left shadow-2xl transition-all sm:my-8 w-full",
+          "relative transform overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-2xl transition-all sm:my-8 w-full",
           sizeClasses[size]
         )}>
           {/* Header */}

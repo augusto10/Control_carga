@@ -23,7 +23,7 @@ export function Badge({ children, variant = 'neutral', className }: BadgeProps) 
 
   return (
     <span className={cn(
-      'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border transition-colors',
+      'inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border transition-colors',
       variants[variant],
       className
     )}>

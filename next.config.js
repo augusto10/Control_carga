@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  distDir: process.env.CONTROL_CARGA_PREVIEW === '1' ? '.next-visual-preview' : '.next',
   reactStrictMode: false,
   swcMinify: true,
   typescript: {

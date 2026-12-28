@@ -61,9 +61,11 @@ export default function UserMenu({ showInlineLabel = false }: UserMenuProps) {
     <Box sx={{ display: 'flex', alignItems: 'center' }}>
       {showInlineLabel && (
         <Box sx={{ display: { xs: 'none', sm: 'flex' }, flexDirection: 'column', alignItems: 'flex-end' }}>
-          <Typography variant="caption" sx={{ fontWeight: 600, color: 'text.primary', lineHeight: 1 }}>
-            {user.nome}
-          </Typography>
+          <button type="button" onClick={handleProfile} aria-label="Abrir configurações do perfil" style={{ cursor: 'pointer', background: 'none', border: 0, padding: 0 }}>
+            <Typography variant="caption" sx={{ fontWeight: 600, color: 'text.primary', lineHeight: 1 }}>
+              {user.nome}
+            </Typography>
+          </button>
           <Typography variant="caption" sx={{ color: 'text.secondary', lineHeight: 1 }}>
             {user.tipo}
           </Typography>
@@ -91,7 +93,6 @@ export default function UserMenu({ showInlineLabel = false }: UserMenuProps) {
         id="account-menu"
         open={open}
         onClose={handleClose}
-        onClick={handleClose}
         PaperProps={{
           elevation: 0,
           sx: {

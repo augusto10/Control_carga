@@ -323,7 +323,7 @@ export default function CriarEtiquetasPage() {
         )}
       >
         <Stack spacing={3}>
-          <Card sx={{ borderRadius: 4, background: alpha('#ffffff', 0.78), backdropFilter: 'blur(12px)' }}>
+          <Card sx={{ borderRadius: 4, background: '#FFFFFF', backdropFilter: 'blur(12px)' }}>
             <CardContent>
               <Grid container spacing={2} alignItems="stretch">
                 <Grid item xs={12} md={4}>
@@ -417,7 +417,7 @@ export default function CriarEtiquetasPage() {
           {produto && (
             <Grid container spacing={3}>
               <Grid item xs={12} lg={5}>
-                <Card sx={{ borderRadius: 4, height: '100%', background: alpha('#ffffff', 0.78), backdropFilter: 'blur(12px)' }}>
+                <Card sx={{ borderRadius: 4, height: '100%', background: '#FFFFFF', backdropFilter: 'blur(12px)' }}>
                   <CardContent>
                     <Stack spacing={2.5}>
                       <Box>
@@ -527,7 +527,7 @@ export default function CriarEtiquetasPage() {
               </Grid>
 
               <Grid item xs={12} lg={7}>
-                <Card sx={{ borderRadius: 4, background: alpha('#ffffff', 0.78), backdropFilter: 'blur(12px)' }}>
+                <Card sx={{ borderRadius: 4, background: '#FFFFFF', backdropFilter: 'blur(12px)' }}>
                   <CardContent>
                     {previewRequested ? (
                       <LabelPreview produto={produto} quantidade={quantidade} labelType={labelType} />

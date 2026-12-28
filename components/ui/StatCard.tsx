@@ -25,13 +25,13 @@ export const StatCard = ({
   size = 'md'
 }: StatCardProps) => {
   const gradientClasses = {
-    blue: 'from-blue-500 to-blue-600',
+    blue: 'from-[#123A70] to-[#0E203C]',
     green: 'from-emerald-500 to-emerald-600',
     red: 'from-rose-500 to-rose-600',
-    indigo: 'from-indigo-500 to-indigo-600',
+    indigo: 'from-[#17477F] to-[#123A70]',
     orange: 'from-orange-500 to-orange-600',
-    cyan: 'from-cyan-500 to-cyan-600',
-    purple: 'from-purple-500 to-purple-600',
+    cyan: 'from-[#2888E4] to-[#2179D8]',
+    purple: 'from-[#365D93] to-[#123A70]',
     amber: 'from-amber-500 to-amber-600'
   };
 
@@ -48,16 +48,16 @@ export const StatCard = ({
 
   const sizeConfig = size === 'xs'
     ? {
-        padding: 'px-2 py-1.5 sm:px-2 sm:py-1.5',
-        title: 'text-[7px] sm:text-[8px]',
-        value: 'text-sm sm:text-[15px]',
-        icon: 11,
-        trend: 'text-[8px] sm:text-[9px]',
-        space: 'space-y-0.5',
-        iconWrap: 'p-0.5 rounded-md',
+        padding: 'p-3 sm:p-3.5',
+        title: 'text-[11px] sm:text-xs',
+        value: 'text-2xl sm:text-3xl',
+        icon: 18,
+        trend: 'text-[10px] sm:text-[11px]',
+        space: 'space-y-2',
+        iconWrap: 'p-1 rounded-md',
         headerAlign: 'items-center',
         titleWrap: 'min-w-0 flex-1',
-        minHeight: 'min-h-[54px] sm:min-h-[58px]'
+        minHeight: 'min-h-[100px] sm:min-h-[108px]'
       }
     : size === 'sm'
     ? {
@@ -90,7 +90,6 @@ export const StatCard = ({
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay, duration: 0.5 }}
-      whileHover={{ y: -5 }}
       className="h-full"
     >
       <Card className={cn("h-full relative overflow-hidden group border-none text-white bg-gradient-to-br", gradientClasses[color] || gradientClasses.blue)}>
@@ -105,14 +104,14 @@ export const StatCard = ({
             <div className={cn(sizeConfig.space)}>
               <div className={cn("flex justify-between gap-2", sizeConfig.headerAlign)}>
                 <div className={cn("space-y-0.5", sizeConfig.titleWrap)}>
-                  <p className={cn(sizeConfig.title, "font-medium uppercase tracking-wider leading-tight", textClasses[color] || textClasses.blue)}>
+                  <p className={cn(sizeConfig.title, "font-medium leading-snug mb-2", textClasses[color] || textClasses.blue)}>
                     {title}
                   </p>
                   <h3 className={cn(sizeConfig.value, "font-extrabold leading-none text-white")}>
                     {value}
                   </h3>
                 </div>
-                <div className={cn("bg-white/20 backdrop-blur-sm transition-transform duration-300 group-hover:scale-110", sizeConfig.iconWrap)}>
+                <div className={cn("shrink-0 bg-white/10", sizeConfig.iconWrap)}>
                   <Icon size={sizeConfig.icon} className="text-white" />
                 </div>
               </div>
