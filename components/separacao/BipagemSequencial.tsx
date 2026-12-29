@@ -431,7 +431,14 @@ export function BipagemSequencial({
     }
     processarLeitura(valor, itemAtual);
     setCodigoManual('');
+    fecharDigitacaoProduto();
+  }
+
+  function fecharDigitacaoProduto() {
     setDigitacaoProdutoAberta(false);
+    // O campo manual desmonta ao fechar a janela. Devolve o foco ao campo
+    // oculto para que o coletor continue entregando as próximas leituras.
+    setTimeout(() => inputRef.current?.focus(), 0);
   }
 
   function handleManualSubmitLista(item: ItemBipagem) {
@@ -551,7 +558,7 @@ export function BipagemSequencial({
 
   // Digitação manual em janela separada, preservando o tamanho do card.
   const campoManualBipagem = (
-    <div role="dialog" aria-modal="true" aria-label="Digitar código do produto" className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50" onClick={() => setDigitacaoProdutoAberta(false)}>
+    <div role="dialog" aria-modal="true" aria-label="Digitar código do produto" className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50" onClick={fecharDigitacaoProduto}>
       <div className="w-full max-w-md rounded-t-3xl bg-white p-4 shadow-xl" onClick={(event) => event.stopPropagation()}>
         <p className="mb-3 text-sm font-bold text-slate-900">Digitar código ADM do produto</p>
         <div className="flex gap-2">
@@ -593,7 +600,7 @@ export function BipagemSequencial({
             Bipar
           </Button>
         </div>
-        <button type="button" className="mt-3 h-10 w-full rounded-xl border border-slate-200 text-sm font-semibold text-slate-600" onClick={() => setDigitacaoProdutoAberta(false)}>Cancelar</button>
+        <button type="button" className="mt-3 h-10 w-full rounded-xl border border-slate-200 text-sm font-semibold text-slate-600" onClick={fecharDigitacaoProduto}>Cancelar</button>
       </div>
     </div>
   );
