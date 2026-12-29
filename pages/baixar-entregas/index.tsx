@@ -209,6 +209,7 @@ export default function BaixarEntregasPage() {
   const [motorista, setMotorista] = useState('');
   const [dataInicio, setDataInicio] = useState('');
   const [dataFim, setDataFim] = useState('');
+  const [periodoInicializado, setPeriodoInicializado] = useState(false);
   const [selected, setSelected] = useState<SelectedDelivery | null>(null);
   const [receiver, setReceiver] = useState('');
   const [checkedVolumes, setCheckedVolumes] = useState('');
@@ -223,6 +224,13 @@ export default function BaixarEntregasPage() {
     severity: 'success' as 'success' | 'error',
   });
   const isSupervisorView = Boolean(data?.podeVerTodos);
+
+  useEffect(() => {
+    const hoje = new Date();
+    setDataInicio(format(hoje, 'yyyy-MM-01'));
+    setDataFim(format(hoje, 'yyyy-MM-dd'));
+    setPeriodoInicializado(true);
+  }, []);
 
   const loadDeliveries = useCallback(async () => {
     setLoading(true);
@@ -246,8 +254,9 @@ export default function BaixarEntregasPage() {
   }, [dataFim, dataInicio, motorista, search, status]);
 
   useEffect(() => {
+    if (!periodoInicializado) return;
     void loadDeliveries();
-  }, [loadDeliveries]);
+  }, [loadDeliveries, periodoInicializado]);
 
   const totalProgress = useMemo(() => {
     if (!data?.totais.total) return 0;

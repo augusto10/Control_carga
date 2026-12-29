@@ -278,4 +278,16 @@
     transition-duration: .01ms !important;
     scroll-behavior: auto !important;
   }
+
+  /* Indicadores de espera precisam continuar visíveis em todas as páginas. */
+  .animate-spin,
+  .MuiCircularProgress-root {
+    animation-duration: 1.4s !important;
+    animation-iteration-count: infinite !important;
+  }
+
+  .MuiCircularProgress-circle {
+    animation-duration: 1.4s !important;
+    animation-iteration-count: infinite !important;
+  }
 }
