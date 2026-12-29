@@ -283,6 +283,7 @@ function CentralSeparadorContent() {
                   <p className="text-center text-3xl font-extrabold tracking-tight">
                     {formatarPedido(atual.pedidoId)}
                   </p>
+                  <p className="text-center text-sm font-medium text-blue-100">Separador: {atual.separadorNome || '—'}</p>
                   <p className="mt-2 text-center text-sm font-semibold text-white">Progresso: {progresso ? `${progresso.feitos}/${progresso.total} itens` : 'carregando...'}</p>
                   <p className="mt-1 text-center text-sm text-blue-100">Iniciada há {tempoDecorrido(atual.dataAssociacao)}</p>
                 </div>

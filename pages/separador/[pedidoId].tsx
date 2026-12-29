@@ -460,6 +460,9 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
   // barra fixa (~73px + margem — sem env(), pois WebViews antigas descartam
   // a declaração inteira e a barra sobrepõe o card). overflow-hidden
   // impede que conteúdo excedente invada a área da barra.
+  const totalUnidades = itens.reduce((total, item) => total + item.quantidadePedida, 0);
+  const unidadesBipadas = itens.reduce((total, item) => total + Math.min(item.quantidadeBipada, item.quantidadePedida), 0);
+  const percentualBipado = totalUnidades > 0 ? Math.min(100, Math.round(unidadesBipadas * 100 / totalUnidades)) : 0;
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* Header compacto: o produto é o protagonista da tela */}
@@ -475,12 +478,32 @@ function SeparacaoPedidoContent({ pedidoId }: { pedidoId: string }) {
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-base font-bold text-slate-900">
             Pedido {Number(pedidoId).toLocaleString('pt-BR').replace(/,/g, '.')}
+            {resumo?.separacaoId ? (
+              <span className="font-medium text-slate-500"> · Sep. #{resumo.separacaoId}</span>
+            ) : null}
           </h1>
           <p className="truncate text-sm font-semibold text-slate-700">Separador: {user?.nome || '—'}</p>
-          <p className="text-sm font-medium text-slate-700">Progresso: {itens.filter((item) => item.quantidadeBipada >= item.quantidadePedida).length}/{itens.length} itens</p>
-          {resumo?.dataHoraRecebimento ? (
-            <p className="truncate text-[11px] text-slate-500">{formatarDataHora(resumo.dataHoraRecebimento)}</p>
-          ) : null}
+          <div className="flex items-center gap-2">
+            <p className="min-w-0 flex-1 text-sm font-medium text-slate-700">Progresso: {itens.filter((item) => item.quantidadeBipada >= item.quantidadePedida).length}/{itens.length} itens</p>
+            <div className="flex shrink-0 items-center gap-1.5" aria-label={`${percentualBipado}% das unidades bipadas`}>
+              <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${percentualBipado}%` }} /></div>
+              <span className="text-xs font-bold text-blue-700">{percentualBipado}%</span>
+            </div>
+          </div>
+          {resumo ? (
+            <>
+              <p className="truncate text-[11px] text-slate-500">
+                {[
+                  resumo.localNome,
+                  resumo.dataHoraRecebimento ? formatarDataHora(resumo.dataHoraRecebimento) : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || '\u00a0'}
+              </p>
+            </>
+          ) : (
+            <p className="truncate text-[11px] text-slate-500">Carregando dados do pedido...</p>
+          )}
         </div>
       </div>
 
