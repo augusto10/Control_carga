@@ -1475,8 +1475,9 @@ function Home() {
     >
       <div className="space-y-6 max-w-[1600px] mx-auto">
         <div className="space-y-4">
-          <Card className="logistics-dashboard-heading overflow-hidden border-0 bg-transparent shadow-none" noPadding>
+          <Card className="overflow-hidden border-0 bg-slate-950 text-white shadow-lg shadow-slate-900/10" noPadding>
             <div className="relative overflow-hidden px-4 py-2 sm:px-5 sm:py-2.5">
+              <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(59,130,246,0.35),_transparent_38%),radial-gradient(circle_at_bottom_right,_rgba(16,185,129,0.24),_transparent_34%)]" />
               <div className="relative flex flex-wrap items-center justify-between gap-2">
                 <div className="hidden">
                   <p className="text-sm font-semibold text-blue-100/90">
@@ -1486,7 +1487,7 @@ function Home() {
                     Período filtrado pela data de recebimento no caixa: {periodoAtivo}.
                   </p>
                 </div>
-                <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                <h1 className="text-base font-black tracking-[0.08em] text-white sm:text-lg">
                   CONTROLE DE ENTREGAS - {dataHojeLabel}
                 </h1>
 
