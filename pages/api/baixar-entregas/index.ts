@@ -4,7 +4,7 @@ import { AuthenticatedRequest, withAuth } from '@/lib/middleware/withAuth';
 
 const CONFIRMATION_PREFIX = 'entrega_confirmacao:';
 const SUPERVISOR_ROLES = new Set(['ADMIN', 'GERENTE']);
-const THIRD_PARTY_CARRIERS = ['TERCEIRIZADA'] as const;
+const DELIVERY_CARRIERS = ['TERCEIRIZADA', 'RETIRA_VENDEDOR', 'RETIRA_CLIENTE'] as const;
 
 const first = (value: string | string[] | undefined) =>
   Array.isArray(value) ? value[0] : value;
@@ -40,7 +40,7 @@ async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
 
     const where: any = {
       finalizado: true,
-      transportadora: { in: [...THIRD_PARTY_CARRIERS] },
+      transportadora: { in: [...DELIVERY_CARRIERS] },
     };
 
     if (dataInicio || dataFim) {

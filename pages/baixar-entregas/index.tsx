@@ -108,6 +108,8 @@ const money = (value: number) =>
 const carrierName = (value: string) =>
   ({
     TERCEIRIZADA: 'Terceirizada',
+    RETIRA_VENDEDOR: 'Retira Vendedor',
+    RETIRA_CLIENTE: 'Retira Cliente',
     DETAFRA_TRANSPORTES: 'Detafra Transportes',
     EXPRESSO_GOIAS: 'Expresso Goiás',
     ZANUELO_TRANSPORTE_LOGISTICA: 'Zanuelo Transporte e Logística',
@@ -423,7 +425,7 @@ export default function BaixarEntregasPage() {
         title={isSupervisorView ? 'Entregas dos Motoristas' : 'Minhas entregas'}
         subtitle={
           isSupervisorView
-            ? 'Acompanhe e filtre as entregas terceirizadas dos motoristas.'
+            ? 'Acompanhe e filtre entregas terceirizadas e retiradas por vendedor ou cliente.'
             : `Pedidos atribuídos a ${data?.motoristaLogado || user?.nome || 'você'}`
         }
         breadcrumbs={[{ label: isSupervisorView ? 'Entregas dos Motoristas' : 'Minhas entregas' }]}
@@ -451,7 +453,7 @@ export default function BaixarEntregasPage() {
                     {isSupervisorView ? 'Visão geral dos motoristas' : data?.motoristaLogado || user?.nome || 'Motorista'}
                   </Typography>
                   <Typography variant="body2" sx={{ opacity: 0.7, mt: 0.35 }}>
-                    {isSupervisorView ? 'Selecione um motorista ou pedido para acompanhar as entregas terceirizadas.' : 'Toque em um pedido para conferir e finalizar.'}
+                    {isSupervisorView ? 'Selecione um responsável ou pedido para acompanhar as entregas e retiradas.' : 'Toque em um pedido para conferir e finalizar.'}
                   </Typography>
                 </Box>
                 <LocalShipping sx={{ fontSize: { xs: 38, sm: 46 }, opacity: 0.16 }} />

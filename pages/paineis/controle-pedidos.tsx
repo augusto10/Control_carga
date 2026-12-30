@@ -347,6 +347,8 @@ export default function ControlePedidosPainel() {
                   icon: card.icon,
                   colorClass: statusConfig[card.codigo].colorClass,
                   iconClassName: statusConfig[card.codigo].iconClassName,
+                  backgroundColor: statusConfig[card.codigo].backgroundColor,
+                  backgroundImage: statusConfig[card.codigo].backgroundImage,
                   onClick: () => undefined,
                 }))}
                 alertas={{
