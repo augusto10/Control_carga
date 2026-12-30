@@ -1430,7 +1430,7 @@ export default async function handler(
             }
           }
           const statusCodigoBase = deriveDashboardStatus(pedido, statusLogistico, logistica);
-          if (!pedidoId || !statusCodigoBase) {
+          if (!pedidoId || !statusCodigoBase || isSeparacaoCancelada(pedido, logistica)) {
             return null;
           }
 

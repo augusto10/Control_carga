@@ -689,6 +689,7 @@ export async function sincronizarLogisticaSnapshot(options: {
 
       let pedido = entry;
       let logistica = ((pedido.logistica as Record<string, any> | undefined) || {}) as Record<string, any>;
+      if (isSeparacaoCancelada(pedido, logistica)) return null;
       const tipoEntregaLista = tipoEntregaPorPedido.get(pedidoId);
       const tipoEntregaAnterior = existentePorPedido.get(pedidoId)?.tipoEntrega || null;
       if (!getTipoEntregaPrincipal(pedido, logistica) && (tipoEntregaLista || tipoEntregaAnterior)) {
@@ -698,9 +699,10 @@ export async function sincronizarLogisticaSnapshot(options: {
       const statusLogisticoInicial = ((pedido.status_logistico || {}) as Record<string, unknown>) || {};
       const statusInicial = deriveDashboardStatus(pedido, statusLogisticoInicial, logistica);
       // O consolidado frequentemente omite o tipo e /pedidos pode retornar
-      // lista vazia. Consulte o detalhe apenas dos pedidos em separacao sem
+      // lista vazia. Consulte o detalhe apenas dos pedidos novos ou em separacao sem
       // tipo; a assinatura abaixo evita gravar novamente os que nao mudaram.
-      if (!getTipoEntregaPrincipal(pedido, logistica) && statusInicial === 'PEDIDO_EM_SEPARACAO') {
+      if (!getTipoEntregaPrincipal(pedido, logistica) &&
+        (statusInicial === 'PEDIDO_NOVO' || statusInicial === 'PEDIDO_EM_SEPARACAO')) {
         const detalheTipo = await apiExternaService.buscarPedidoLogistica(
           pedidoId, options.username, options.password, 4_000, 'separacao'
         );
@@ -744,6 +746,7 @@ export async function sincronizarLogisticaSnapshot(options: {
         !isPedidoPermitidoNoDashboard(pedido, logistica, pedido.__origemDashboardLogistica === true) &&
         !possuiPendenciaConfirmada(pedido, logistica)
       ) return null;
+      if (isSeparacaoCancelada(pedido, logistica)) return null;
 
       const statusLogistico = ((pedido.status_logistico || {}) as Record<string, unknown>) || {};
       const statusCodigoBase = deriveDashboardStatus(pedido, statusLogistico, logistica);
@@ -973,6 +976,7 @@ export async function montarDashboardPorSnapshot(
     const tipoEntrega = String(snapshot.tipoEntrega || '').trim().toUpperCase();
     const rawPedido = (snapshot.rawPedido || {}) as Record<string, unknown>;
     if (pedidoTemDevolucao(rawPedido, snapshot.rawLogistica)) continue;
+    if (isSeparacaoCancelada(rawPedido, snapshot.rawLogistica)) continue;
     const ehRetirada = ['ATO', 'NDF', 'RDL', 'RLR'].includes(tipoEntrega) || isRetiradaConfirmada(rawPedido) || contemTipoRetirada(rawPedido);
     const ehEntrega = ['ENT', 'EPG'].includes(tipoEntrega);
     if (ehRetirada) totalRetirados += 1;
